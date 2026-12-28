@@ -13,7 +13,7 @@ const DEFAULTS = {
     areaMap: {}, notion: {},
   } },
   quests: {
-    learn: { name: 'Учёба 30 минут', sphere: 'mind', xp: 25, per: 7, icon: 'book-open', o: 1 },
+    learn: { name: 'Учёба 30 минут', sphere: 'mind', xp: 25, per: 7, icon: 'book-open', o: 1, mins: 30 },
     focus: { name: 'Главное дело дня', sphere: 'work', xp: 30, per: 7, icon: 'target', o: 2 },
     sleep: { name: 'Сон от 7,5 часов', sphere: 'body', xp: 15, per: 7, icon: 'moon', o: 3, auto: 'sleep', min: 7.5 },
     run: { name: 'Пробежка', sphere: 'body', xp: 40, per: 3, icon: 'footprints', o: 4, auto: 'km', min: 1 },
@@ -21,7 +21,7 @@ const DEFAULTS = {
     review: { name: 'Обзор недели', sphere: 'work', xp: 40, per: 1, icon: 'clipboard-check', o: 6 },
   },
   goals: { books: { name: 'Книг за год', sphere: 'mind', start: 0, value: 0, target: 12, step: 1, xp: 1000, o: 1 } },
-  bosses: Object.fromEntries([1, 2, 3, 4].map(q => ['q' + q, { q, name: ['Кракен', 'Краб-бронзовик', 'Морской змей', 'Ледяной кит'][q - 1], steps: {} }])),
+  bosses: Object.fromEntries([1, 2, 3, 4].map(q => ['q' + q, { q, name: ['Йети', 'Каменный голем', 'Грозовой орёл', 'Дракон вершины'][q - 1], steps: {} }])),
   rewards: {
     r1: { name: 'Вечер без дел', cost: 80 }, r2: { name: 'Массаж', cost: 400 }, r3: { name: 'Поездка на выходные', cost: 1500 },
   },

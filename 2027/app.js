@@ -63,11 +63,12 @@ async function boot() {
 }
 
 /* ---------- Правила игры: всё считается из записей, счётчиков нет ---------- */
-const RANKS = ['Юнга', 'Матрос', 'Боцман', 'Штурман', 'Капитан', 'Коммодор', 'Адмирал', 'Легенда'];
+const RANKS = ['Новичок', 'Путник', 'Следопыт', 'Скалолаз', 'Проводник', 'Альпинист', 'Высотник', 'Легенда'];
+const PEAK = 8848, TOP = 60 * 28 ** 2; // вершина горы совпадает с 29-м уровнем
 const need = l => 60 * (l - 1) ** 2, levelOf = xp => Math.floor(Math.sqrt(xp / 60)) + 1;
 const sphLevel = xp => Math.min(10, 1 + Math.floor(Math.sqrt(xp / 90)));
 const cfg = () => S.config.main || { spheres: [], notion: {}, areaMap: {} };
-const sphere = id => cfg().spheres.find(s => s.id === id) || { id, name: 'Без острова', c: 1 };
+const sphere = id => cfg().spheres.find(s => s.id === id) || { id, name: 'Без сферы', c: 1 };
 const col = id => `var(--c${sphere(id).c})`;
 const list = c => Object.entries(S[c]).map(([id, v]) => ({ ...v, id })).sort((a, b) => (a.o ?? 99) - (b.o ?? 99));
 const quests = () => list('quests').filter(q => !q.off);
@@ -120,16 +121,17 @@ function derive() {
   return D;
 }
 const BADGES = [
-  ['anchor', 'Отплытие', 'Первый живой день', D => [D.live, 1]], ['flame', 'Неделя в море', 'Серия 7 дней', D => [D.best, 7]], ['flame', 'Месяц в море', 'Серия 30 дней', D => [D.best, 30]], ['flame', 'Сто дней', 'Серия 100 дней', D => [D.best, 100]],
-  ['sparkles', 'Чистая вода', 'Идеальный день', D => [D.perfect, 1]], ['sparkles', 'Штиль', '25 идеальных дней', D => [D.perfect, 25]], ['gift', 'Кладоискатель', 'Первый сундук недели', D => [D.chests, 1]], ['gift', 'Хранитель сундуков', '20 сундуков', D => [D.chests, 20]],
-  ['check', 'Чистая палуба', '25 задач из Notion', D => [D.tasks, 25]], ['check', 'Машина', '200 задач из Notion', D => [D.tasks, 200]], ['map', 'За горизонт', '10 приключений дня', D => [D.adv, 10]], ['map', 'Первооткрыватель', '100 приключений', D => [D.adv, 100]],
-  ['footprints', 'Марафон', '42 км бега суммарно', D => [D.km, 42.2]], ['footprints', 'До Берлина', '570 км бега суммарно', D => [D.km, 570]], ['star', 'Застройка', 'Остров 5-го уровня', D => [Math.max(0, ...Object.values(D.lv)), 5]], ['scale', 'Гармония', 'Все острова от 4-го уровня', D => [Math.min(...Object.values(D.lv), 10), 4]],
-  ['swords', 'Охота', 'Первый побеждённый босс', D => [D.won, 1]], ['swords', 'Повелитель морей', 'Все четыре босса', D => [D.won, 4]], ['target', 'Мечта сбылась', 'Первая цель года', D => [D.goalsDone, 1]], ['trophy', 'Легенда', '29-й уровень', D => [D.level, 29]],
+  ['mountain', 'Первый шаг', 'Первый живой день', D => [D.live, 1]], ['flame', 'Неделя в пути', 'Серия 7 дней', D => [D.best, 7]], ['flame', 'Месяц в пути', 'Серия 30 дней', D => [D.best, 30]], ['flame', 'Сто дней', 'Серия 100 дней', D => [D.best, 100]],
+  ['sparkles', 'Ясное небо', 'Идеальный день', D => [D.perfect, 1]], ['sparkles', 'Высокогорье', '25 идеальных дней', D => [D.perfect, 25]], ['gift', 'Кладоискатель', 'Первый сундук недели', D => [D.chests, 1]], ['gift', 'Хранитель сундуков', '20 сундуков', D => [D.chests, 20]],
+  ['check', 'Лёгкий рюкзак', '25 задач из Notion', D => [D.tasks, 25]], ['check', 'Машина', '200 задач из Notion', D => [D.tasks, 200]], ['map', 'За горизонт', '10 приключений дня', D => [D.adv, 10]], ['map', 'Первооткрыватель', '100 приключений', D => [D.adv, 100]],
+  ['footprints', 'Марафон', '42 км бега суммарно', D => [D.km, 42.2]], ['footprints', 'До Берлина', '570 км бега суммарно', D => [D.km, 570]], ['star', 'Роща', 'Дерево 5-го уровня', D => [Math.max(0, ...Object.values(D.lv)), 5]], ['scale', 'Гармония', 'Все деревья от 4-го уровня', D => [Math.min(...Object.values(D.lv), 10), 4]],
+  ['swords', 'Охота', 'Первый побеждённый страж', D => [D.won, 1]], ['swords', 'Хозяин горы', 'Все четыре стража', D => [D.won, 4]], ['target', 'Мечта сбылась', 'Первая цель года', D => [D.goalsDone, 1]], ['trophy', 'Легенда', '29-й уровень', D => [D.level, 29]],
 ];
 
 /* ---------- Состояние экрана ---------- */
-let tab = 'today', cur = today(), D = derive(), prev = null, frame = 0, seenToday = today();
-const TABS = [['today', 'Сегодня', 'sun'], ['year', 'Год', 'map'], ['boss', 'Боссы', 'swords'], ['shop', 'Награды', 'trophy'], ['links', 'Связи', 'link']];
+let tab = 'today', flt = 'all', cur = today(), D = derive(), prev = null, frame = 0, seenToday = today();
+const TABS = [['today', 'Сегодня', 'square-dot'], ['boss', 'Гора', 'mountain'], null, ['year', 'Графики', 'bars'], ['shop', 'Награды', 'trophy']];
+const TITLES = { boss: 'Гора 2027', year: 'Графики', shop: 'Награды', links: 'Связи' };
 function changed() { cancelAnimationFrame(frame); frame = requestAnimationFrame(render); }
 const typing = () => { const a = document.activeElement; return a && $('#main').contains(a) && /INPUT|TEXTAREA|SELECT/.test(a.tagName); };
 function notice(t) { $('#notice').textContent = t; }
@@ -145,8 +147,8 @@ function party() {
 }
 function celebrate() {
   if (prev && canSave) {
-    if (D.level > prev.level) { modal(`<div class="lvlup"><div class="medal">${D.level}</div><h2>Новый уровень</h2><p>${esc(D.rank)}. До следующего уровня ${fmt(need(D.level + 1) - D.xp)} XP.</p><button class="btn sun" data-a="close">Плывём дальше</button></div>`); party(); }
-    else for (const s of cfg().spheres) if (D.lv[s.id] > (prev.lv[s.id] || 1)) { toast(`Остров «${s.name}» вырос до ${D.lv[s.id]}-го уровня`); party(); }
+    if (D.level > prev.level) { modal(`<div class="lvlup"><div class="medal">${D.level}</div><h2>Новый уровень</h2><p>${esc(D.rank)}. До следующего уровня ${fmt(need(D.level + 1) - D.xp)} XP.</p><button class="btn" data-a="close">Идём дальше</button></div>`); party(); }
+    else for (const s of cfg().spheres) if (D.lv[s.id] > (prev.lv[s.id] || 1)) { toast(`Дерево «${s.name}» выросло до ${D.lv[s.id]}-го уровня`); party(); }
     for (const b of BADGES) { const [a, n] = b[3](D), [p] = b[3](prev); if (a >= n && p < n) { toast(`Медаль «${b[1]}»`); party(); } }
     if (D.won > prev.won) party();
     if (D.chests > prev.chests) { toast(`Сундук недели открыт: +${CHEST} XP`); party(); }
@@ -156,54 +158,76 @@ function celebrate() {
 }
 function render() {
   if (!ready) return;
-  if (!S.config.main) { if (canSave) $('#main').innerHTML = `<div class="card"><h2>Море пока пустое</h2><p style="margin:12px 0">Начни со стартового набора островов и квестов. Всё можно поменять.</p><button class="btn sun" data-a="seed">Поднять паруса</button></div>`; return; }
-  D = derive(); if (!typing()) celebrate(); hud(); drawMap(); tabsBar();
+  if (!S.config.main) { if (canSave) $('#main').innerHTML = `<div class="card"><h2>Гора пока пустая</h2><p style="margin:12px 0">Начни со стартового набора сфер и привычек. Всё можно поменять.</p><button class="btn" data-a="seed">Начать подъём</button></div>`; return; }
+  D = derive(); if (!typing()) celebrate(); top(); hud(); drawMap(); tabsBar();
   if (typing()) return;
   const open = [...document.querySelectorAll('#main details[open]')].map(e => e.id);
   $('#main').innerHTML = VIEWS[tab](); open.forEach(i => i && document.getElementById(i) && (document.getElementById(i).open = true)); charts();
 }
+function top() {
+  const T = today(), old = $('.days')?.scrollLeft, name = cur === T ? 'Сегодня' : cur === add(T, -1) ? 'Вчера' : say(cur, { day: 'numeric', month: 'long' });
+  $('#top').innerHTML = `<div class="bar"><button data-a="habits" aria-label="Все привычки">${icon('list', 24)}</button><h1>${tab === 'today' ? name : TITLES[tab]}</h1><button data-a="tab" data-id="links" aria-label="Связи: Notion и устройства" ${tab === 'links' ? 'style="color:var(--c1)"' : ''}>${icon('settings', 24)}</button></div>` + (tab !== 'today' ? '' : `<div class="days" role="group" aria-label="Выбор дня">${Array.from({ length: 62 }, (_, i) => { const d = add(T, i - 60), x = D.day[d] || 0; return `<button data-a="pick" data-id="${d}" ${d === cur ? 'aria-current="date"' : ''} ${d > T ? 'disabled' : ''} aria-label="${say(d, { weekday: 'long', day: 'numeric', month: 'long' })}, ${x} XP"><small>${say(d, { weekday: 'short' })}</small>${dt(d).getDate()}<i class="${x >= LIVE ? 'on' : ''}"></i></button>`; }).join('')}</div>`);
+  const el = $('.days'); if (el) el.scrollLeft = old ?? 1e5;
+}
+const alt = () => Math.min(1, D.xp / TOP), plan = () => { const T = today(); return T < Y0 ? 0 : Math.min(1, diff(Y0, T) / 364); };
 function hud() {
-  const a = need(D.level), b = need(D.level + 1), T = today(), left = T < Y0 ? diff(T, Y0) : diff(T, Y1);
-  $('#hud').innerHTML = `<div class="lvl"><div class="n">${D.level}</div><div><b>${esc(D.rank)}</b> <small>${fmt(D.xp - a, 0)} из ${fmt(b - a, 0)} XP</small><div class="bar"><i style="width:${100 * (D.xp - a) / (b - a)}%"></i></div></div></div>
-  <div class="st"><span data-tip="Серия живых дней (от ${LIVE} XP)">${icon('flame')}${D.run}</span><span data-tip="Щиты: каждый прикроет один пропущенный день">${icon('shield')}${D.shield}</span><span data-tip="Монеты на награды">${icon('coins')}${fmt(D.coins, 0)}</span><span data-tip="${T < Y0 ? 'Дней до старта 2027' : 'Дней до конца года'}">${icon('calendar')}${Math.max(0, left)}</span></div>`;
+  const el = $('#hud'); if (el.hidden = !/today|boss/.test(tab)) return;
+  el.innerHTML = `<div><div class="alt"><b>${fmt(alt() * PEAK, 0)} м</b><small>${D.level}-й уровень, ${esc(D.rank).toLowerCase()}</small></div><div class="st"><span data-tip="Серия живых дней (от ${LIVE} XP)" style="color:var(--c2)">${icon('flame')}${D.run}</span><span data-tip="Щиты: каждый прикроет один пропущенный день" style="color:#5aabff">${icon('shield')}${D.shield}</span><span data-tip="Монеты на награды" style="color:var(--c4)">${icon('coins')}${fmt(D.coins, 0)}</span></div></div>`;
 }
 const wide = matchMedia('(min-width:861px)'); let mapKey = '';
 function drawMap() {
-  const T = today(), sp = cfg().spheres.map(s => ({ ...s, lvl: D.lv[s.id] })), key = JSON.stringify([sp, T, wide.matches]);
-  if (key === mapKey) return; mapKey = key;
-  $('#map').innerHTML = ART.map(sp, 0, wide.matches, esc); ART.place($('#map'), T < Y0 ? 0 : diff(Y0, T) / 364, T < Y0 ? 0 : T > Y1 ? 12 : dt(T).getMonth());
+  const box = $('#scene'); if (box.hidden = !/today|boss/.test(tab)) return;
+  const full = tab === 'boss', [W, H] = wide.matches ? [1200, full ? 560 : 300] : [390, full ? 430 : 236];
+  const o = { W, H, full, alt: alt(), plan: plan(), esc, trees: cfg().spheres.map(s => ({ name: s.name, lvl: D.lv[s.id] })), camps: [.25, .5, .75].map(p => fmt(p * PEAK, 0) + ' м') }, key = JSON.stringify(o);
+  if (key === mapKey) return; mapKey = key; box.innerHTML = ART.scene(o); ART.place(box, o);
 }
 wide.addEventListener('change', () => { mapKey = ''; changed(); });
-function tabsBar() { $('#tabs').innerHTML = TABS.map(([i, n, ic]) => `<button data-a="tab" data-id="${i}" ${i === tab ? 'aria-current="page"' : ''}>${icon(ic, 22)}${n}</button>`).join(''); }
+function tabsBar() { $('#tabs').innerHTML = TABS.map(t => t ? `<button data-a="tab" data-id="${t[0]}" ${t[0] === tab ? 'aria-current="page"' : ''}>${icon(t[2], 24)}${t[1]}</button>` : `<button class="add" data-a="plus" aria-label="Добавить">${icon('plus', 30)}</button>`).join(''); }
+
+/* ---------- Таймер привычки ---------- */
+let tm = null; try { tm = JSON.parse(localStorage.getItem('tm2027')); } catch {}
+const keepTm = v => { tm = v; try { v ? localStorage.setItem('tm2027', JSON.stringify(v)) : localStorage.removeItem('tm2027'); } catch {} };
+const left = () => { const s = Math.max(0, Math.ceil((tm.end - Date.now()) / 1000)); return `${Math.floor(s / 60)}:${String(s % 60).padStart(2, '0')}`; };
+setInterval(() => {
+  if (!tm) return; const el = document.getElementById('tm-left'); if (el) el.textContent = left();
+  if (Date.now() < tm.end || !canSave) return; const { id, d } = tm, q = S.quests[id]; keepTm(null);
+  if (q) save('days', d, { q: { [id]: 1 } }).then(() => { later(); toast(`Время вышло, засчитано: ${q.name}`); }, () => {}); changed();
+}, 1000);
 
 /* ---------- Экраны ---------- */
 const VIEWS = {};
+const AU = { sleep: 'часов', steps: 'шагов', km: 'км', energy: 'энергия' };
+const card = (k, o, a, name, sub, right, done, extra = '', cls = '') => `<div class="qc ${done ? 'done' : ''} ${cls}" style="--k:${k}"><button class="hit" ${a} aria-pressed="${!!done}"><span class="o">${icon(done ? 'check' : o, done ? 22 : 30)}</span><span class="t"><b>${name}</b><small>${icon('star', 13)}${sub}</small></span>${right}</button>${extra}</div>`;
+const cnt = (a, b, u) => `<span class="n"><b>${a}<i>/${b}</i></b>${u}</span>`;
 function questRow(q) {
-  const done = isDone(q, cur), n = D.weeks[monday(cur)]?.[q.id] || 0, auto = q.auto && done && S.days[cur]?.q?.[q.id] !== 1;
-  const sub = q.per >= 7 ? `${esc(sphere(q.sphere).name)}${auto ? ', засчитано по показателям' : ''}` : `<span class="dots">${Array.from({ length: q.per }, (_, i) => `<i class="${i < n ? 'f' : ''}"></i>`).join('')}</span>${n} из ${q.per} за неделю`;
-  return `<div class="${done ? 'done' : ''}" style="--k:${col(q.sphere)}"><button class="hit" data-a="quest" data-id="${esc(q.id)}" aria-pressed="${done}"><span class="o">${icon(done ? 'check' : q.icon, 22)}</span><span class="t"><b>${esc(q.name)}</b><small>${sub}</small></span><span class="xp">+${q.xp}</span></button><button class="icb" data-a="editQuest" data-id="${esc(q.id)}" aria-label="Изменить: ${esc(q.name)}">${icon('pencil', 16)}</button></div>`;
+  const done = isDone(q, cur), n = D.weeks[monday(cur)]?.[q.id] || 0, on = tm && tm.id === q.id;
+  let st = 0; if (q.per >= 7) for (let d = done ? cur : add(cur, -1); isDone(q, d); d = add(d, -1)) st++;
+  const v = q.auto ? num(metrics(cur)[q.auto]) : null, sub = `+${q.xp} XP` + (st > 1 ? `, серия ${st}` : D.cnt[q.id] ? '' : ', новая');
+  const right = q.per < 7 ? cnt(n, q.per, 'за неделю') : q.auto && AU[q.auto] && !(done && S.days[cur]?.q?.[q.id] === 1) ? cnt(v == null ? 0 : fmt(v), fmt(q.min || 1), AU[q.auto]) : q.mins && !done ? '' : cnt(done ? 1 : 0, 1, 'за день');
+  const t = q.mins && !done ? `<button class="tm" data-a="timer" data-id="${esc(q.id)}" aria-label="${on ? 'Остановить' : 'Запустить'} таймер: ${esc(q.name)}">${icon(on ? 'x' : 'timer', 26)}<span ${on ? 'id="tm-left"' : ''}>${on ? left() : q.mins + ' мин'}</span></button>` : '';
+  return card(col(q.sphere), q.icon, `data-a="quest" data-id="${esc(q.id)}"`, esc(q.name), sub, right, done, t, on ? 'run' : '');
 }
 const advOf = d => ADVENTURES[Math.abs(diff('2026-01-01', d) * 7) % ADVENTURES.length];
 VIEWS.today = () => {
   const T = today(), qs = quests(), dl = qs.filter(q => q.per >= 7), wk = qs.filter(q => q.per < 7), day = S.days[cur] || {}, m = S.days[cur]?.m || {}, dv = device[cur] || {}, x = D.day[cur] || 0, w = monday(cur);
-  const title = cur === T ? 'Сегодня' : cur === add(T, -1) ? 'Вчера' : say(cur, { weekday: 'long' });
   const inp = (k, l, ph, st = '0.1') => `<label for="m-${k}">${l}<input id="m-${k}" data-m="${k}" type="text" inputmode="decimal" value="${esc(k === 'pace' && m[k] ? pace(m[k]) : m[k] ?? '')}" placeholder="${esc(dv[k] != null ? (k === 'pace' ? pace(dv[k]) : fmt(dv[k])) : ph)}"></label>`;
-  return `<div class="day"><button data-a="day" data-id="-1" aria-label="Предыдущий день">${icon('chevron-left')}</button><div><h1>${title}, ${say(cur, { day: 'numeric', month: 'long' })}</h1><p>${x} XP${x >= LIVE ? ', день живой' : `, ещё ${LIVE - x} до живого дня`}</p></div><button data-a="day" data-id="1" aria-label="Следующий день" ${cur >= T ? 'disabled style="opacity:.3"' : ''}>${icon('chevron-right')}</button></div>
-  <div class="w7 col"><section class="card"><div class="head"><h2>Каждый день</h2><button class="btn gh" data-a="editQuest">${icon('plus', 18)}Квест</button></div><div class="q">${dl.map(questRow).join('') || '<p class="soft">Добавь первый ежедневный квест.</p>'}</div></section>
-  <section class="card"><div class="head"><h2>На этой неделе</h2><span class="soft">${D.chestAt(w) ? 'Сундук открыт' : `Закрой всё и получи сундук +${CHEST} XP`}</span></div><div class="q">${wk.map(questRow).join('') || '<p class="soft">Недельных квестов нет.</p>'}</div></section></div>
-  <div class="w5 col"><section class="card adv"><span class="soft">Приключение дня, +${ADV} XP</span><p class="big">${esc(advOf(cur))}</p><button class="btn" data-a="adv" aria-pressed="${!!day.adv}">${icon(day.adv ? 'check' : 'sparkles', 18)}${day.adv ? 'Сделано' : 'Готово'}</button></section>
-  ${tasksCard()}
-  <section class="card"><div class="head"><h2>Показатели</h2><span class="soft">Часы подставят сами</span></div><div class="fields">${inp('sleep', 'Сон, часов', '7,5')}${inp('steps', 'Шаги', '8000')}${inp('km', 'Бег, км', '5')}${inp('pace', 'Темп, мин/км', '6:10')}${inp('kg', 'Вес, кг', '')}${inp('energy', 'Энергия, 1–5', '4')}</div><label for="m-note" style="margin-top:12px">Что запомнить об этом дне<textarea id="m-note" data-note rows="2">${esc(day.note || '')}</textarea></label></section></div>`;
+  const has = k => flt === 'all' || flt === k, F = [['all', 'Всё'], ['day', 'Каждый день'], ['week', 'Неделя'], ['notion', 'Notion']];
+  const daily = `<div class="q">${dl.map(questRow).join('') || '<p class="soft">Добавь первую ежедневную привычку кнопкой «+».</p>'}${card('var(--sand)', 'sparkles', 'data-a="adv"', esc(advOf(cur)), `+${ADV} XP, приключение дня`, '', day.adv)}</div>`;
+  const weekly = `<div class="sec"><h2>На этой неделе</h2><span class="soft">${D.chestAt(w) ? 'Сундук открыт' : `Сундук +${CHEST} XP`}</span></div><div class="q">${wk.map(questRow).join('') || '<p class="soft">Недельных привычек нет.</p>'}</div>`;
+  const facts = `<section class="card"><div class="head"><h2>Показатели дня</h2><span class="soft">${x} XP${x >= LIVE ? ', день живой' : `, ещё ${LIVE - x} до живого дня`}</span></div><div class="fields">${inp('sleep', 'Сон, часов', '7,5')}${inp('steps', 'Шаги', '8000')}${inp('km', 'Бег, км', '5')}${inp('pace', 'Темп, мин/км', '6:10')}${inp('kg', 'Вес, кг', '')}${inp('energy', 'Энергия, 1–5', '4')}</div><label for="m-note" style="margin-top:12px">Что запомнить об этом дне<textarea id="m-note" data-note rows="2">${esc(day.note || '')}</textarea></label></section>`;
+  const chips = `<div class="chips" role="group" aria-label="Что показать">${F.map(([k, n]) => `<button data-a="flt" data-id="${k}" aria-pressed="${flt === k}">${n}</button>`).join('')}</div>`;
+  if (flt !== 'all') return `${chips}<div class="col" style="max-width:720px;width:100%;margin:auto">${has('day') ? daily : has('week') ? weekly : tasksCard()}</div>`;
+  return `${chips}<div class="w7 col">${daily}${weekly}</div><div class="w5 col">${tasksCard()}${facts}</div>`;
 };
 const pace = v => { const s = Math.round(v * 60); return `${Math.floor(s / 60)}:${String(s % 60).padStart(2, '0')}`; };
 const unpace = v => { const m = /^(\d+)[:.,](\d{2})$/.exec(String(v).trim()); return m ? +m[1] + m[2] / 60 : num(v); };
 
 function tasksCard() {
   const N = notion;
-  const head = `<div class="head"><h2>Задачи из Notion</h2><span style="display:flex;gap:4px"><button class="icb" data-a="sync" aria-label="Обновить из Notion">${icon('refresh-cw', 18)}</button><button class="icb" data-a="newTask" aria-label="Новая задача в Notion">${icon('plus', 20)}</button></span></div>`;
-  if (!N.tasks) return `<section class="card">${head}<p class="soft">${N.err ? esc(N.err) : mcp || !ready ? 'Загружаем…' : 'Здесь появятся задачи, когда страница открыта в Claude и Notion подключён.'}</p>${N.err ? '<button class="btn gh" data-a="sync" style="margin-top:10px">Попробовать снова</button>' : ''}</section>`;
+  const head = `<div class="sec" style="align-items:center;padding-top:0"><h2>Задачи из Notion</h2><span style="display:flex;gap:4px"><button class="icb" data-a="sync" aria-label="Обновить из Notion">${icon('refresh-cw', 18)}</button><button class="icb" data-a="newTask" aria-label="Новая задача в Notion">${icon('plus', 20)}</button></span></div>`;
+  if (!N.tasks) return `<section>${head}<p class="soft">${N.err ? esc(N.err) : mcp || !ready ? 'Загружаем…' : 'Здесь появятся задачи, когда страница открыта в Claude и Notion подключён.'}</p>${N.err ? '<button class="btn gh" data-a="sync" style="margin-top:10px">Попробовать снова</button>' : ''}</section>`;
   const T = today(), rows = N.tasks.slice(0, N.all ? 100 : 6);
-  return `<section class="card">${head}<div class="q">${rows.map(t => `<div style="--k:${col(t.s)}"><button class="hit" data-a="task" data-id="${esc(t.id)}" aria-label="Выполнено: ${esc(t.name)}"><span class="o">${icon('check', 18)}</span><span class="t"><b>${esc(t.name)}</b><small>${t.due ? (t.due < T ? 'Срок был ' : 'До ') + say(t.due, { day: 'numeric', month: 'short' }) : 'Без срока'}</small></span><span class="xp">+${TASK}</span></button></div>`).join('') || '<p class="soft">Открытых задач нет.</p>'}</div>${N.tasks.length > 6 ? `<button class="btn gh" data-a="allTasks" style="margin-top:10px">${N.all ? 'Свернуть' : `Показать все: ${N.tasks.length}`}</button>` : ''}<p class="soft" style="margin-top:10px">${N.err ? esc(N.err) + ' ' : ''}Обновлено в ${N.at.toLocaleTimeString('ru-RU', { hour: '2-digit', minute: '2-digit' })}</p></section>`;
+  return `<section>${head}<div class="q" style="margin-top:8px">${rows.map(t => card(col(t.s), 'clipboard-check', `data-a="task" data-id="${esc(t.id)}"`, esc(t.name), `+${TASK} XP, ${t.due ? (t.due < T ? 'срок был ' : 'до ') + say(t.due, { day: 'numeric', month: 'short' }) : 'без срока'}`, '', false)).join('') || '<p class="soft">Открытых задач нет.</p>'}</div>${N.tasks.length > 6 ? `<button class="btn gh" data-a="allTasks" style="margin-top:12px">${N.all ? 'Свернуть' : `Показать все: ${N.tasks.length}`}</button>` : ''}<p class="soft" style="margin-top:10px">${N.err ? esc(N.err) + ' ' : ''}Обновлено в ${N.at.toLocaleTimeString('ru-RU', { hour: '2-digit', minute: '2-digit' })}</p></section>`;
 }
 
 const goalVal = (g, v) => v == null ? 'не задано' : (g.pace ? pace(v) : fmt(v)) + (g.unit ? ' ' + g.unit : '');
@@ -216,18 +240,21 @@ VIEWS.year = () => {
   return `<div class="stats">${[[D.live, plural(D.live, 'живой день', 'живых дня', 'живых дней')], [D.best, 'лучшая серия'], [D.chests, plural(D.chests, 'сундук', 'сундука', 'сундуков')], [fmt(D.km), 'км бега'], [D.tasks, plural(D.tasks, 'задача закрыта', 'задачи закрыто', 'задач закрыто')]].map(([a, b]) => `<div><div class="big">${a}</div>${b}</div>`).join('')}</div>
   <section class="card"><div class="head"><h2>Карта года</h2><span class="soft">Чем ярче клетка, тем больше XP за день</span></div><div class="heat">${months}</div></section>
   <div class="w7 col"><section class="card"><div class="head"><h2>Цели 2027</h2><button class="btn gh" data-a="editGoal">${icon('plus', 18)}Цель</button></div>${list('goals').map(goalHtml).join('')}</section></div>
-  <div class="w5 col"><section class="card"><h2>Баланс за 28 дней</h2><p class="soft">${any ? `Больше всего внимания ждёт остров «${esc(weak.name)}».` : 'Заполнится после первых квестов.'}</p><svg class="ch" id="radar" role="img" aria-label="Баланс сфер за 28 дней"></svg></section>
+  <div class="w5 col"><section class="card"><h2>Баланс за 28 дней</h2><p class="soft">${any ? `Больше всего внимания ждёт сфера «${esc(weak.name)}».` : 'Заполнится после первых привычек.'}</p><svg class="ch" id="radar" role="img" aria-label="Баланс сфер за 28 дней"></svg></section>
   <section class="card"><h2>XP по неделям</h2><svg class="ch" id="weeks" role="img" aria-label="XP по неделям"></svg><details id="tblw"><summary>Таблицей</summary><table><tr><th>Неделя с</th><th>XP</th></tr>${weekly().map(w => `<tr><td>${say(w.w, { day: 'numeric', month: 'short' })}</td><td>${w.x}</td></tr>`).join('')}</table></details></section></div>
   ${[['sleep', 'Сон, часов'], ['steps', 'Шаги'], ['pace', 'Темп бега, мин/км'], ['energy', 'Энергия, 1–5'], ['kg', 'Вес, кг'], ['km', 'Бег, км']].map(([k, n]) => `<section class="card w4"><h3>${n}</h3><svg class="ch" data-line="${k}" role="img" aria-label="${n}, 60 дней"></svg></section>`).join('')}`;
 };
 function weekly() { const T = monday(today()); return Array.from({ length: 12 }, (_, i) => { const w = add(T, -7 * (11 - i)); let x = 0; for (let j = 0; j < 7; j++) x += D.day[add(w, j)] || 0; return { w, x }; }); }
 
-VIEWS.boss = () => { const Q = quarter(today()); return D.boss.slice().sort((a, b) => (a.q !== Q) - (b.q !== Q) || a.q - b.q).map(b => `<section class="card boss ${b.won ? 'won' : ''}"><div class="pic">${ART.boss(b.q)}</div><div class="txt" style="--k:var(--c2)"><div class="head" style="margin:0"><h2>${esc(b.name)}</h2><button class="icb" data-a="editBoss" data-id="${esc(b.id)}" aria-label="Переименовать босса">${icon('pencil', 16)}</button></div><p class="soft">${b.q}-й квартал, ${say(b.from, { day: 'numeric', month: 'long' })} – ${say(b.to, { day: 'numeric', month: 'long' })}. ${b.won ? 'Побеждён!' : today() < b.from ? `Появится через ${diff(today(), b.from)} ${plural(diff(today(), b.from), 'день', 'дня', 'дней')}, шаги можно закрывать уже сейчас.` : today() > b.to ? 'Квартал прошёл, но добить ещё можно.' : `Осталось ${diff(today(), b.to)} ${plural(diff(today(), b.to), 'день', 'дня', 'дней')}.`}</p>
-  <div class="hp"><div class="track" role="img" aria-label="Здоровье босса ${b.hp} из 100"><i style="width:${b.hp}%"></i></div><b>${b.hp} HP</b></div>
-  ${b.st.map(s => `<div class="step ${s.done ? 'done' : ''}" style="--k:${col(s.sphere)}"><button class="hit" data-a="step" data-id="${esc(b.id)}" data-s="${esc(s.id)}" aria-pressed="${!!s.done}"><i class="box">${s.done ? icon('check', 16) : ''}</i><span>${esc(s.t)}</span></button><span class="xp">+${s.xp || 200}</span><button class="icb" data-a="editStep" data-id="${esc(b.id)}" data-s="${esc(s.id)}" aria-label="Изменить шаг">${icon('pencil', 16)}</button></div>`).join('')}
-  <button class="btn gh" style="margin-top:12px" data-a="editStep" data-id="${esc(b.id)}">${icon('plus', 18)}Шаг</button><p class="soft" style="margin-top:10px">Шаги снимают 70 HP, ежедневные квесты квартала ещё 30.</p></div></section>`).join(''); };
+VIEWS.boss = () => { const Q = quarter(today()), gap = Math.round((alt() - plan()) * PEAK), T = today();
+  return `<section class="card"><h2>${T < Y0 ? `До старта ${diff(T, Y0)} ${plural(diff(T, Y0), 'день', 'дня', 'дней')}` : gap >= 0 ? `Ты выше плана на ${fmt(gap, 0)} м` : `До плана ${fmt(-gap, 0)} м`}</h2><p class="soft" style="margin:6px 0 12px">Каждые ${fmt(TOP / PEAK, 0)} XP поднимают примерно на метр. ${T < Y0 ? 'Сделанное до января уже считается.' : 'Белая точка на тропе показывает, где ты по календарю.'}</p><div class="track" style="--k:var(--sand)" role="img" aria-label="Пройдено ${Math.round(alt() * 100)} процентов"><i style="width:${alt() * 100}%"></i></div><p class="soft" style="margin-top:8px">До ${D.level + 1}-го уровня ${fmt(need(D.level + 1) - D.xp, 0)} XP, до вершины ${fmt(PEAK - alt() * PEAK, 0)} м</p></section>
+  <div class="sec"><h2>Сферы жизни</h2><span class="soft">Дела растят деревья</span></div><div class="trees">${cfg().spheres.map(s => { const l = D.lv[s.id], x = D.sph[s.id] || 0, a = 90 * (l - 1) ** 2, b = 90 * l ** 2; return `<button data-a="sphere" data-id="${esc(s.id)}" style="--k:${col(s.id)}"><svg class="tr" viewBox="-60 -118 120 122" aria-hidden="true">${ART.tree(l, col(s.id))}</svg><b>${esc(s.name)}</b><span class="soft">${l}-й уровень</span><div class="track"><i style="width:${l >= 10 ? 100 : 100 * (x - a) / (b - a)}%"></i></div></button>`; }).join('')}</div>
+  <div class="sec"><h2>Стражи кварталов</h2><span class="soft">Побеждено ${D.won} из 4</span></div>` + D.boss.slice().sort((a, b) => (a.q !== Q) - (b.q !== Q) || a.q - b.q).map(b => `<section class="card boss ${b.won ? 'won' : ''}"><div class="pic">${ART.boss(b.q)}</div><div class="txt" style="--k:var(--c5)"><div class="head" style="margin:0"><h2>${esc(b.name)}</h2><button class="icb" data-a="editBoss" data-id="${esc(b.id)}" aria-label="Переименовать стража">${icon('pencil', 16)}</button></div><p class="soft">${b.q}-й квартал, ${say(b.from, { day: 'numeric', month: 'long' })} – ${say(b.to, { day: 'numeric', month: 'long' })}. ${b.won ? 'Побеждён!' : today() < b.from ? `Появится через ${diff(today(), b.from)} ${plural(diff(today(), b.from), 'день', 'дня', 'дней')}, шаги можно закрывать уже сейчас.` : today() > b.to ? 'Квартал прошёл, но добить ещё можно.' : `Осталось ${diff(today(), b.to)} ${plural(diff(today(), b.to), 'день', 'дня', 'дней')}.`}</p>
+  <div class="hp"><div class="track" role="img" aria-label="Здоровье стража ${b.hp} из 100"><i style="width:${b.hp}%"></i></div><b>${b.hp} HP</b></div>
+  ${b.st.map(s => `<div class="row ${s.done ? 'done' : ''}" style="--k:${col(s.sphere)}"><button class="hit" data-a="step" data-id="${esc(b.id)}" data-s="${esc(s.id)}" aria-pressed="${!!s.done}"><i class="box">${s.done ? icon('check', 16) : ''}</i><span>${esc(s.t)}</span></button><span class="xp">+${s.xp || 200}</span><button class="icb" data-a="editStep" data-id="${esc(b.id)}" data-s="${esc(s.id)}" aria-label="Изменить шаг">${icon('pencil', 16)}</button></div>`).join('')}
+  <button class="btn gh" style="margin-top:12px" data-a="editStep" data-id="${esc(b.id)}">${icon('plus', 18)}Шаг</button><p class="soft" style="margin-top:10px">Шаги снимают 70 HP, ежедневные дела квартала ещё 30.</p></div></section>`).join(''); };
 
-VIEWS.shop = () => `<section class="card"><div class="head"><div><h2>Лавка наград</h2><p class="soft">У тебя ${fmt(D.coins, 0)} ${plural(D.coins, 'монета', 'монеты', 'монет')}. Каждые 5 XP приносят монету.</p></div><button class="btn gh" data-a="editReward">${icon('plus', 18)}Награда</button></div><div class="shop">${list('rewards').sort((a, b) => a.cost - b.cost).map(r => `<div><div class="head" style="margin:0;flex-wrap:nowrap"><b>${esc(r.name)}</b><button class="icb" data-a="editReward" data-id="${esc(r.id)}" aria-label="Изменить: ${esc(r.name)}">${icon('pencil', 16)}</button></div><div class="track" style="--k:var(--c4)"><i style="width:${clamp(100 * D.coins / r.cost, 0, 100)}%"></i></div><button class="btn sun" data-a="buy" data-id="${esc(r.id)}" ${D.coins < r.cost ? 'disabled' : ''}>${icon('coins', 18)}${r.cost}</button></div>`).join('')}</div>
+VIEWS.shop = () => `<section class="card"><div class="head"><div><h2>Лавка наград</h2><p class="soft">У тебя ${fmt(D.coins, 0)} ${plural(D.coins, 'монета', 'монеты', 'монет')}. Каждые 5 XP приносят монету.</p></div><button class="btn gh" data-a="editReward">${icon('plus', 18)}Награда</button></div><div class="shop">${list('rewards').sort((a, b) => a.cost - b.cost).map(r => `<div><div class="head" style="margin:0;flex-wrap:nowrap"><b>${esc(r.name)}</b><button class="icb" data-a="editReward" data-id="${esc(r.id)}" aria-label="Изменить: ${esc(r.name)}">${icon('pencil', 16)}</button></div><div class="track" style="--k:var(--c4)"><i style="width:${clamp(100 * D.coins / r.cost, 0, 100)}%"></i></div><button class="btn" data-a="buy" data-id="${esc(r.id)}" ${D.coins < r.cost ? 'disabled' : ''}>${icon('coins', 18)}${r.cost}</button></div>`).join('')}</div>
   ${Object.keys(S.buys).length ? `<details id="buys" style="margin-top:12px"><summary>Уже получено: ${Object.keys(S.buys).length}</summary><table>${list('buys').sort((a, b) => b.at < a.at ? -1 : 1).map(b => `<tr><td>${esc(b.name)}</td><td>${say(b.at, { day: 'numeric', month: 'short' })}</td><td>${b.cost}</td></tr>`).join('')}</table></details>` : ''}</section>
   <section class="card"><div class="head"><h2>Медали</h2><span class="soft">${BADGES.filter(b => { const [a, n] = b[3](D); return a >= n; }).length} из ${BADGES.length}</span></div><div class="badges">${BADGES.map(([i, n, t, f]) => { const [a, m] = f(D), ok = a >= m; return `<div class="badge ${ok ? '' : 'off'}"><div class="medal">${icon(ok ? i : 'lock', 28)}</div><b>${n}</b><small>${t}${ok ? '' : `, ${fmt(Math.max(0, a))} из ${fmt(m)}`}</small></div>`; }).join('')}</div></section>`;
 
@@ -327,7 +354,7 @@ const opts = (a, v) => a.map(([k, n]) => `<option value="${esc(k)}" ${String(k) 
 const sphOpts = v => opts(cfg().spheres.map(s => [s.id, s.name]), v);
 function form(title, fields, save, del) {
   onSave = save; onDel = del;
-  modal(`<h2>${esc(title)}</h2><form id="f">${fields.map(([k, l, v, t]) => `<label for="f-${k}">${esc(l)}${Array.isArray(t) ? `<select id="f-${k}" name="${k}">${opts(t, v)}</select>` : `<input id="f-${k}" name="${k}" value="${esc(v ?? '')}" ${t === 'num' ? 'inputmode="decimal"' : t === 'date' ? 'type="date"' : 'required maxlength="200"'} autocomplete="off">`}</label>`).join('')}<div class="acts"><button class="btn sun">Сохранить</button><button type="button" class="btn gh" data-a="close">Отмена</button>${del ? '<button type="button" class="btn gh" data-a="del" style="color:var(--bad)">Удалить</button>' : ''}</div></form>`);
+  modal(`<h2>${esc(title)}</h2><form id="f">${fields.map(([k, l, v, t]) => `<label for="f-${k}">${esc(l)}${Array.isArray(t) ? `<select id="f-${k}" name="${k}">${opts(t, v)}</select>` : `<input id="f-${k}" name="${k}" value="${esc(v ?? '')}" ${t === 'num' ? 'inputmode="decimal"' : t === 'date' ? 'type="date"' : 'required maxlength="200"'} autocomplete="off">`}</label>`).join('')}<div class="acts"><button class="btn">Сохранить</button><button type="button" class="btn gh" data-a="close">Отмена</button>${del ? '<button type="button" class="btn gh" data-a="del" style="color:var(--bad)">Удалить</button>' : ''}</div></form>`);
 }
 dlg.addEventListener('submit', async e => { e.preventDefault(); const v = Object.fromEntries(new FormData(e.target)); if (onSave) { try { if (await onSave(v) !== false) dlg.close(); } catch {} } });
 dlg.addEventListener('click', e => { if (e.target === dlg) dlg.close(); });
@@ -335,9 +362,9 @@ const sphChoices = () => cfg().spheres.map(s => [s.id, s.name]);
 
 function sphereDlg(id) {
   const s = sphere(id), l = D.lv[id], x = D.sph[id] || 0, nx = 90 * l ** 2, pv = 90 * (l - 1) ** 2, qs = quests().filter(q => q.sphere === id), gs = list('goals').filter(g => g.sphere === id), pr = Object.values(notion.projects).filter(p => cfg().areaMap?.[p.area] === id && /Focus|Active/.test(p.status)).sort((a, b) => /Focus/.test(b.status) - /Focus/.test(a.status)).slice(0, 5);
-  modal(`<svg viewBox="-150 -150 300 200" style="background:var(--sea);border-radius:18px;width:100%;max-height:230px">${ART.island(s.art, l)}</svg><div class="head" style="margin:16px 0 6px"><h2>${esc(s.name)}, уровень ${l}</h2><button class="icb" data-a="editSphere" data-id="${esc(id)}" aria-label="Изменить остров">${icon('pencil', 16)}</button></div><p>${esc(s.goal || '')}</p><div class="track" style="--k:${col(id)};margin:12px 0 6px"><i style="width:${l >= 10 ? 100 : 100 * (x - pv) / (nx - pv)}%"></i></div><p class="soft">${fmt(x, 0)} XP${l < 10 ? `, до новой постройки ${fmt(nx - x, 0)}` : ', остров достроен'}</p>
+  modal(`<svg viewBox="-150 -118 300 128" style="background:var(--sky);border-radius:18px;width:100%;max-height:200px"><path d="M-150 10v-12q150-14 300 0v12z" fill="#303030"/>${ART.tree(l, col(id))}</svg><div class="head" style="margin:16px 0 6px"><h2>${esc(s.name)}, уровень ${l}</h2><button class="icb" data-a="editSphere" data-id="${esc(id)}" aria-label="Изменить сферу">${icon('pencil', 16)}</button></div><p>${esc(s.goal || '')}</p><div class="track" style="--k:${col(id)};margin:12px 0 6px"><i style="width:${l >= 10 ? 100 : 100 * (x - pv) / (nx - pv)}%"></i></div><p class="soft">${fmt(x, 0)} XP${l < 10 ? `, до следующего уровня ${fmt(nx - x, 0)}` : ', дерево выросло полностью'}</p>
   ${gs.length ? `<h3 style="margin:18px 0 8px">Цели</h3>${gs.map(g => `<p>${esc(g.name)}: ${esc(goalVal(g, g.value))} <span class="soft">из ${esc(goalVal(g, g.target))}</span></p>`).join('')}` : ''}
-  ${qs.length ? `<h3 style="margin:18px 0 8px">Что растит остров</h3>${qs.map(q => `<p>${esc(q.name)} <span class="soft">+${q.xp} XP, сделано ${D.cnt[q.id] || 0}</span></p>`).join('')}` : ''}
+  ${qs.length ? `<h3 style="margin:18px 0 8px">Что растит дерево</h3>${qs.map(q => `<p>${esc(q.name)} <span class="soft">+${q.xp} XP, сделано ${D.cnt[q.id] || 0}</span></p>`).join('')}` : ''}
   ${pr.length ? `<h3 style="margin:18px 0 8px">Проекты в Notion</h3>${pr.map(p => `<p style="margin-bottom:8px"><b>${/^https:\/\//.test(p.url) ? `<a href="${esc(p.url)}" target="_blank" rel="noopener" style="color:inherit">${esc(p.name)}</a>` : esc(p.name)}</b> <span class="soft">${esc(p.next)}</span></p>`).join('')}` : ''}<button class="btn" data-a="close" style="margin-top:16px">Закрыть</button>`);
 }
 
@@ -345,8 +372,12 @@ function sphereDlg(id) {
 const ICON_NAMES = { 'target': 'Мишень', 'book-open': 'Книга', 'footprints': 'Бег', 'dumbbell': 'Спорт', 'moon': 'Сон', 'heart': 'Сердце', 'users': 'Люди', 'mic': 'Микрофон', 'briefcase': 'Работа', 'coins': 'Деньги', 'candy-off': 'Без сладкого', 'pencil': 'Письмо', 'plane': 'Путешествие', 'sparkles': 'Новое', 'clipboard-check': 'Обзор', 'coffee': 'Кофе', 'car': 'Машина', 'trophy': 'Кубок' };
 const patchDay = p => save('days', cur, p).then(later);
 const A = {
-  tab(id) { tab = id; render(); if (scrollY > $('#tabs').offsetTop || $('#main').getBoundingClientRect().top < 0) $('#main').scrollIntoView(); },
-  day(n) { cur = add(cur, +n); if (cur > today()) cur = today(); render(); },
+  tab(id) { tab = id; render(); scrollTo(0, 0); },
+  pick(d) { cur = d > today() ? today() : d; render(); },
+  flt(id) { flt = id; render(); },
+  timer(id) { if (tm?.id === id) keepTm(null); else { keepTm({ id, d: cur, end: Date.now() + S.quests[id].mins * 6e4 }); toast('Таймер пошёл. По окончании привычка засчитается сама.'); } render(); },
+  plus() { modal(`<h2>Добавить</h2><div class="menu">${[['editQuest', 'check', 'Привычку'], ['newTask', 'clipboard-check', 'Задачу в Notion'], ['editGoal', 'target', 'Цель года'], ['editReward', 'gift', 'Награду']].map(([a, i, n]) => `<button data-a="${a}"><span style="color:var(--c1)">${icon(i, 24)}</span>${n}</button>`).join('')}</div><button class="btn gh" data-a="close">Закрыть</button>`); },
+  habits() { modal(`<h2>Все привычки</h2><div style="margin:10px 0 16px">${quests().map(q => `<div class="row" style="--k:${col(q.sphere)}"><button class="hit" data-a="editQuest" data-id="${esc(q.id)}">${icon(q.icon, 22)}<span>${esc(q.name)}<br><small class="soft">${q.per >= 7 ? 'каждый день' : `${q.per} ${plural(q.per, 'раз', 'раза', 'раз')} в неделю`}, +${q.xp} XP</small></span></button>${icon('pencil', 16)}</div>`).join('')}</div><div class="acts"><button class="btn" data-a="editQuest">Новая привычка</button><button class="btn gh" data-a="close">Закрыть</button></div>`); },
   quest(id) { const q = { ...S.quests[id], id }, on = !isDone(q, cur); patchDay({ q: { [id]: on ? 1 : q.auto ? -1 : 0 } }); },
   adv() { patchDay({ adv: !S.days[cur]?.adv }); },
   sphere: id => sphereDlg(id), close: () => dlg.close(), sync: () => { notion.err = ''; if (!mcp) return toast('Notion доступен, когда страница открыта в Claude.'); toast('Обновляем из Notion'); pull(); },
@@ -355,21 +386,21 @@ const A = {
   async seed() { for (const c of COLS) for (const [id, v] of Object.entries(DEFAULTS[c] || {})) await save(c, id, v, true).catch(() => {}); },
   editQuest(id) {
     const q = S.quests[id] || { xp: 25, per: 7, icon: 'target', sphere: cfg().spheres[0].id };
-    form(id ? 'Изменить квест' : 'Новый квест', [['name', 'Название', q.name], ['sphere', 'Остров', q.sphere, sphChoices()], ['per', 'Как часто', q.per, [[7, 'Каждый день'], ...[1, 2, 3, 4, 5, 6].map(n => [n, `${n} ${plural(n, 'раз', 'раза', 'раз')} в неделю`])]], ['xp', 'Награда', q.xp, [10, 15, 20, 25, 30, 40, 60, 80, 100].map(n => [n, `${n} XP`])], ['icon', 'Значок', q.icon, Object.entries(ICON_NAMES)]],
-      v => save('quests', id || newId(), { ...v, per: +v.per, xp: +v.xp, ...(id ? {} : { o: 50 }) }), id && (() => save('quests', id, { off: true })));
+    form(id ? 'Изменить привычку' : 'Новая привычка', [['name', 'Название', q.name], ['sphere', 'Сфера', q.sphere, sphChoices()], ['per', 'Как часто', q.per, [[7, 'Каждый день'], ...[1, 2, 3, 4, 5, 6].map(n => [n, `${n} ${plural(n, 'раз', 'раза', 'раз')} в неделю`])]], ['xp', 'Награда', q.xp, [10, 15, 20, 25, 30, 40, 60, 80, 100].map(n => [n, `${n} XP`])], ['mins', 'Таймер', q.mins || 0, [[0, 'Без таймера'], ...[5, 10, 15, 20, 30, 45, 60].map(n => [n, `${n} минут`])]], ['icon', 'Значок', q.icon, Object.entries(ICON_NAMES)]],
+      v => save('quests', id || newId(), { ...v, per: +v.per, xp: +v.xp, mins: +v.mins, ...(id ? {} : { o: 50 }) }), id && (() => save('quests', id, { off: true })));
   },
   editGoal(id) {
     const g = S.goals[id] || { xp: 1000, start: 0, value: 0, target: 10, sphere: cfg().spheres[0].id }, r = v => v == null ? '' : g.pace ? pace(v) : v, u = v => g.pace ? unpace(v) : num(v);
-    form(id ? 'Изменить цель' : 'Новая цель', [['name', 'Цель', g.name], ['sphere', 'Остров', g.sphere, sphChoices()], ['start', 'Было на старте', r(g.start), 'num'], ['value', 'Сейчас', r(g.value), 'num'], ['target', 'Хочу', r(g.target), 'num'], ['unit', 'Единица, например €', g.unit, 'num']],
+    form(id ? 'Изменить цель' : 'Новая цель', [['name', 'Цель', g.name], ['sphere', 'Сфера', g.sphere, sphChoices()], ['start', 'Было на старте', r(g.start), 'num'], ['value', 'Сейчас', r(g.value), 'num'], ['target', 'Хочу', r(g.target), 'num'], ['unit', 'Единица, например €', g.unit, 'num']],
       v => { if (u(v.target) == null) { toast('Впиши, к какому числу идёшь.'); return false; } return save('goals', id || newId(), { ...v, start: u(v.start), value: u(v.value), target: u(v.target), xp: g.xp || 1000 }); }, id && (() => drop('goals', id)));
   },
   bump(id) { const g = S.goals[id]; form(g.name, [['value', g.pace ? 'Сейчас, например 5:45' : 'Сейчас', g.value == null ? '' : g.pace ? pace(g.value) : g.value, 'num']], v => { const n = g.pace ? unpace(v.value) : num(v.value); if (n == null) { toast('Нужно число.'); return false; } return save('goals', id, { value: n, ...(g.start == null ? { start: n } : {}), hist: { [today()]: n } }); }); },
-  editBoss(id) { form('Имя босса', [['name', 'Имя', S.bosses[id].name]], v => save('bosses', id, v)); },
-  step(id, s) { const x = S.bosses[id].steps[s]; save('bosses', id, { steps: { [s]: { done: x.done ? '' : today() } } }).then(() => { if (!x.done) { toast(`Удар по боссу: +${x.xp || 200} XP`); party(); } }, () => {}); },
-  editStep(id, s) { const x = S.bosses[id].steps?.[s] || { xp: 200, sphere: cfg().spheres[0].id }; form(s ? 'Изменить шаг' : 'Новый шаг', [['t', 'Что должно случиться', x.t], ['sphere', 'Остров', x.sphere, sphChoices()], ['xp', 'Награда', x.xp || 200, [100, 200, 300, 500, 800].map(n => [n, `${n} XP`])]], v => save('bosses', id, { steps: { [s || newId()]: { ...v, xp: +v.xp, ...(s ? {} : { o: 50 }) } } }), s && (() => save('bosses', id, { steps: { [s]: { gone: true } } }))); },
+  editBoss(id) { form('Имя стража', [['name', 'Имя', S.bosses[id].name]], v => save('bosses', id, v)); },
+  step(id, s) { const x = S.bosses[id].steps[s]; save('bosses', id, { steps: { [s]: { done: x.done ? '' : today() } } }).then(() => { if (!x.done) { toast(`Удар по стражу: +${x.xp || 200} XP`); party(); } }, () => {}); },
+  editStep(id, s) { const x = S.bosses[id].steps?.[s] || { xp: 200, sphere: cfg().spheres[0].id }; form(s ? 'Изменить шаг' : 'Новый шаг', [['t', 'Что должно случиться', x.t], ['sphere', 'Сфера', x.sphere, sphChoices()], ['xp', 'Награда', x.xp || 200, [100, 200, 300, 500, 800].map(n => [n, `${n} XP`])]], v => save('bosses', id, { steps: { [s || newId()]: { ...v, xp: +v.xp, ...(s ? {} : { o: 50 }) } } }), s && (() => save('bosses', id, { steps: { [s]: { gone: true } } }))); },
   editReward(id) { const r = S.rewards[id] || { cost: 200 }; form(id ? 'Изменить награду' : 'Новая награда', [['name', 'Чем себя порадовать', r.name], ['cost', 'Цена в монетах', r.cost, 'num']], v => { const c = Math.round(num(v.cost) || 0); if (c < 1) { toast('Цена должна быть больше нуля.'); return false; } return save('rewards', id || newId(), { name: v.name, cost: c }); }, id && (() => drop('rewards', id))); },
   buy(id) { const r = S.rewards[id], k = newId(); if (D.coins < r.cost) return; save('buys', k, { name: r.name, cost: r.cost, at: today() }, true).then(() => { party(); toast(`Твоё: ${r.name}`, 'Отменить', () => drop('buys', k)); }, () => {}); },
-  editSphere(id) { const s = sphere(id); form('Остров', [['name', 'Название', s.name], ['goal', 'Куда растёт', s.goal]], v => save('config', 'main', { spheres: cfg().spheres.map(x => x.id === id ? { ...x, ...v } : x) })); },
+  editSphere(id) { const s = sphere(id); form('Сфера', [['name', 'Название', s.name], ['goal', 'Куда растёт', s.goal]], v => save('config', 'main', { spheres: cfg().spheres.map(x => x.id === id ? { ...x, ...v } : x) })); },
   async task(id) {
     const t = notion.tasks.find(x => x.id === id), d = cur; if (!t || t.wait) return; t.wait = 1;
     try { await call('notion-update-page', { page_id: id, command: 'update_properties', properties: { Status: 'Done' } }); }
@@ -379,13 +410,12 @@ const A = {
     toast(`Готово в Notion: +${TASK} XP`, 'Вернуть', async () => { try { await call('notion-update-page', { page_id: id, command: 'update_properties', properties: { Status: t.status || 'To do' } }); t.wait = 0; notion.tasks = [t, ...notion.tasks]; await save('days', d, { tasks: { [id]: { x: 0 } } }); } catch (e) { toast(why(e)); } });
   },
   newTask() {
-    const src = cfg().notion?.tasks; if (!mcp || !src) return toast('Notion доступен, когда страница открыта в Claude.');
+    const src = cfg().notion?.tasks; if (!mcp || !src) return dlg.close(), toast('Notion доступен, когда страница открыта в Claude.');
     form('Новая задача в Notion', [['name', 'Что сделать', ''], ['due', 'Срок', cur, 'date']], async v => { try { await call('notion-create-pages', { allow_async: false, parent: { type: 'data_source_id', data_source_id: src.replace('collection://', '') }, pages: [{ properties: { Task: v.name, Status: 'To do', ...(v.due ? { 'date:Due:start': v.due, 'date:Due:is_datetime': 0 } : {}) } }] }); toast('Задача добавлена в Notion'); pull(); } catch (e) { toast(why(e)); return false; } });
   },
   copy() { navigator.clipboard.writeText($('#json').textContent).then(() => toast('Скопировано'), () => toast('Выдели текст и скопируй вручную')); },
 };
 document.addEventListener('click', e => { const b = e.target.closest('[data-a]'); if (b) Promise.resolve(A[b.dataset.a]?.(b.dataset.id, b.dataset.s)).catch(() => {}); });
-document.addEventListener('keydown', e => { const g = e.target.closest?.('.isl'); if (g && (e.key === 'Enter' || e.key === ' ')) { e.preventDefault(); sphereDlg(g.dataset.id); } });
 document.addEventListener('change', e => {
   const k = e.target.dataset?.m; if (k) { const v = k === 'pace' ? unpace(e.target.value) : num(e.target.value); if (v == null && e.target.value.trim()) return toast('Нужно число.'); patchDay({ m: { [k]: v } }).catch(() => {}); }
   else if (e.target.dataset?.note != null) patchDay({ note: e.target.value }).catch(() => {});
