@@ -172,12 +172,12 @@ function top() {
 }
 const alt = () => Math.min(1, D.xp / TOP), plan = () => { const T = today(); return T < Y0 ? 0 : Math.min(1, diff(Y0, T) / 364); };
 function hud() {
-  const el = $('#hud'); if (el.hidden = !/today|boss/.test(tab)) return;
+  const el = $('#hud'); if (el.hidden = !/today|boss|health/.test(tab)) return;
   el.innerHTML = `<div><div class="alt"><b>${fmt(alt() * PEAK, 0)} м</b><small>${D.level}-й уровень, ${esc(D.rank).toLowerCase()}</small></div><div class="st"><span data-tip="Серия живых дней (от ${LIVE} XP)" style="color:var(--c2)">${icon('flame')}${D.run}</span><span data-tip="Щиты: каждый прикроет один пропущенный день" style="color:#5aabff">${icon('shield')}${D.shield}</span><span data-tip="Монеты на награды" style="color:var(--c4)">${icon('coins')}${fmt(D.coins, 0)}</span></div></div>`;
 }
 const wide = matchMedia('(min-width:861px)'); let mapKey = '';
 function drawMap() {
-  const box = $('#scene'); if (box.hidden = !/today|boss/.test(tab)) return;
+  const box = $('#scene'); if (box.hidden = !/today|boss|health/.test(tab)) return;
   const full = tab === 'boss', [W, H] = wide.matches ? [1200, full ? 560 : 300] : [390, full ? 430 : 236];
   const o = { W, H, full, alt: alt(), plan: plan(), esc, trees: cfg().spheres.map(s => ({ name: s.name, lvl: D.lv[s.id] })), camps: [.25, .5, .75].map(p => fmt(p * PEAK, 0) + ' м') }, key = JSON.stringify(o);
   if (key === mapKey) return; mapKey = key; box.innerHTML = ART.scene(o); ART.place(box, o);
@@ -303,14 +303,10 @@ function line(pts, o) {
     (mini ? `<circle cx="${x(L.d)}" cy="${y(L.v)}" r="3.5" fill="${o.c}"/>` : pts.map(p => `${pts.length < 21 || p === L ? `<circle cx="${x(p.d)}" cy="${y(p.v)}" r="${p === L ? 5 : 3.5}" fill="${o.c}" stroke="var(--card)" stroke-width="2"/>` : ''}<circle cx="${x(p.d)}" cy="${y(p.v)}" r="${pts.length < 40 ? 13 : 7}" fill="transparent" data-tip="${shortD(p.d)}: ${esc(f(p.v))}"/>`).join('') + `<text class="v" x="${clamp(x(L.d), 26, W - 26)}" y="${y(L.v) - 11}" text-anchor="middle">${esc(f(L.v))}</text>` + (t1 - t0 ? `<text x="0" y="${H - 6}">${shortD(pts[0].d)}</text><text x="${W}" y="${H - 6}" text-anchor="end">${shortD(L.d)}</text>` : `<text x="${W / 2}" y="${H - 6}" text-anchor="middle">${shortD(L.d)}</text>`));
 }
 const spark = (pts, c) => pts.length > 1 ? `<svg class="spark" viewBox="0 0 120 40" aria-hidden="true">${line(pts, { W: 120, H: 40, mini: 1, c })}</svg>` : '';
-function ring(v, max, c, name, text, sub) {
-  const R = 42, L = 2 * Math.PI * R, p = v == null ? 0 : clamp(v / max, 0, 1);
-  return `<div class="ring"><svg viewBox="0 0 100 100" role="img" aria-label="${name}: ${v == null ? 'нет данных' : text}"><circle cx="50" cy="50" r="${R}" fill="none" stroke="#3d3d3d" stroke-width="8"/>${p ? `<circle cx="50" cy="50" r="${R}" fill="none" stroke="${c}" stroke-width="8" stroke-linecap="round" stroke-dasharray="${L * p} ${L}" transform="rotate(-90 50 50)"/>` : ''}<text x="50" y="58" text-anchor="middle">${v == null ? '–' : text}</text></svg><b>${name}</b><small>${sub}</small></div>`;
-}
 
 /* Анализы. Норма всегда берётся из бланка лаборатории, своих норм приложение не придумывает. */
 const markers = () => { const o = {}; MARKERS.forEach(([id, name, u, g], i) => { o[id] = { id, name, u, g, o: i }; }); for (const [id, m] of Object.entries(S.markers)) o[id] = { ...o[id], ...m, id }; return Object.values(o).filter(m => !m.off).sort((a, b) => (a.o ?? 99) - (b.o ?? 99)); };
-const hist = id => { const a = Object.entries(S.labs).filter(([, l]) => num(l.v?.[id]?.v) != null).map(([doc, l]) => ({ ...l.v[id], v: num(l.v[id].v), d: l.d, doc })).sort((x, y) => x.d < y.d ? -1 : 1); const u = a.at(-1)?.u; return a.filter(x => (x.u || '') === (u || '')); };
+const hist = id => { const a = Object.entries(S.labs).filter(([, l]) => num(l.v?.[id]?.v) != null).map(([doc, l]) => ({ ...l.v[id], v: num(l.v[id].v), d: l.d, doc })).sort((x, y) => x.d < y.d ? -1 : 1); const u = a.filter(x => x.u).at(-1)?.u; return a.filter(x => !x.u || x.u === u); };
 const verdict = r => r.lo != null && r.v < r.lo ? ['ниже нормы', 'var(--c2)', -1] : r.hi != null && r.v > r.hi ? ['выше нормы', 'var(--c2)', 1] : r.lo != null || r.hi != null ? ['в норме', '#4cc7a5', 0] : ['норма не указана', 'var(--soft)', null];
 const refText = r => r.lo != null && r.hi != null ? `${fmt(r.lo, 2)}–${fmt(r.hi, 2)}` : r.lo != null ? `от ${fmt(r.lo, 2)}` : r.hi != null ? `до ${fmt(r.hi, 2)}` : '';
 function scale(r) {
@@ -327,7 +323,7 @@ function labCard(m) {
 const canPhoto = () => !!sampler;
 VIEWS.labs = () => {
   if (lab1) return labDetail(lab1);
-  const all = markers(), has = all.filter(m => hist(m.id).length), out = has.filter(m => { const v = verdict(hist(m.id).at(-1))[2]; return v === 1 || v === -1; }), docs = Object.entries(S.labs).sort((a, b) => a[1].d < b[1].d ? 1 : -1);
+  const all = markers(), has = all.filter(m => hist(m.id).length), out = has.filter(m => { const v = verdict(hist(m.id).at(-1))[2]; return v === 1 || v === -1; }), docs = Object.entries(S.labs).filter(x => Object.keys(x[1].v || {}).length).sort((a, b) => a[1].d < b[1].d ? 1 : -1);
   const gs = [...new Set(all.map(m => m.g || 'Другое'))], show = lflt === 'out' ? out : all;
   return `<section class="card"><div class="head"><div><h2>${has.length ? out.length ? `Вне нормы: ${out.length} из ${has.length}` : 'Ничего вне нормы' : 'Добавь первые анализы'}</h2><p class="soft">${docs.length ? `Последняя сдача ${shortD(docs[0][1].d)}, всего сдач: ${docs.length}` : 'После второй сдачи появится динамика по каждому показателю.'}</p></div></div><div class="acts" style="justify-content:flex-start">${canPhoto() ? `<label class="btn" for="lab-photo">${icon('camera', 20)}Фото бланка</label><input id="lab-photo" type="file" accept="image/*" multiple class="hide">` : ''}<button class="btn gh" data-a="labNew">${icon('pencil', 18)}Вписать вручную</button></div>${canPhoto() ? '<p class="soft" style="margin-top:10px">Claude прочитает цифры с фото, ты проверишь их перед сохранением. Само фото не сохраняется.</p>' : ''}</section>
   ${has.length ? `<div class="chips" role="group" aria-label="Что показать">${[['all', 'Все'], ['out', 'Вне нормы']].map(([k, n]) => `<button data-a="lflt" data-id="${k}" aria-pressed="${lflt === k}">${n}</button>`).join('')}</div>` : ''}
@@ -335,6 +331,7 @@ VIEWS.labs = () => {
   ${has.length < all.length && lflt === 'all' ? `<section class="card"><h2>${has.length ? 'Ещё не сдано' : 'Что сдать'}</h2><p style="margin-top:6px">${all.filter(m => !has.includes(m)).map(m => esc(m.name)).join(', ')}</p></section>` : ''}
   <button class="btn gh" data-a="editMarker" style="justify-self:start">${icon('plus', 18)}Свой показатель</button>
   ${docs.length ? `<section class="card"><h2>Все сдачи</h2>${docs.map(([id, l]) => `<div class="row"><button class="hit" data-a="labNew" data-id="${esc(id)}"><span>${say(l.d, { day: 'numeric', month: 'long', year: 'numeric' })}<br><small class="soft">${[l.lab, `показателей: ${Object.keys(l.v || {}).filter(k => num(l.v[k]?.v) != null).length}`].filter(Boolean).map(esc).join(', ')}</small></span></button>${icon('pencil', 16)}</div>`).join('')}</section>` : ''}
+  ${cfg().notion?.labs ? `<section class="card"><h2>Анализы в Notion</h2><p class="soft" style="margin:6px 0 12px">${esc(notion.labErr || (notion.labAt ? `Сверено в ${notion.labAt.toLocaleTimeString('ru-RU', { hour: '2-digit', minute: '2-digit' })}. Можно добавлять и там, и здесь.` : 'Сверка начнётся, когда Notion ответит.'))}</p>${/^https:\/\//.test(cfg().notion.labsUrl || '') ? `<a class="btn gh" href="${esc(cfg().notion.labsUrl)}" target="_blank" rel="noopener">Открыть в Notion</a>` : ''}</section>` : ''}
   <p class="soft">Цвет показывает только сравнение с нормой из твоего бланка. Что делать с результатом, решает врач.</p>`;
 };
 function labDetail(id) {
@@ -351,9 +348,10 @@ function labForm(doc, id) {
     for (const m of ms) { const raw = f['v-' + m.id]; if (!raw?.trim()) continue; const n = num(raw.trim()), lo = num(f['l-' + m.id]), hi = num(f['h-' + m.id]); if (n == null || (lo != null && hi != null && lo > hi)) { bad = m.name; break; } out[m.id] = { v: n, u: f['u-' + m.id].trim(), lo, hi }; }
     if (bad) { toastIn(`Проверь цифры: ${bad}`); return false; } if (!Object.keys(out).length) { toastIn('Впиши хотя бы один показатель.'); return false; } if (!f.d || f.d > today()) { toastIn('Проверь дату сдачи.'); return false; }
     for (const k of Object.keys(extra)) if (out[k]) await save('markers', k, extra[k], true);
-    await save('labs', id || `${f.d}-${newId()}`, { d: f.d, lab: f.lab.trim(), v: out }, true); toast('Анализы сохранены'); lab1 = null; A.tab('labs');
+    await save('labs', id || `${f.d}-${newId()}`, { d: f.d, lab: f.lab.trim(), v: out, ...(S.labs[id]?.n ? { n: S.labs[id].n } : {}) }, true); toast('Анализы сохранены'); lab1 = null; A.tab('labs'); if (notion.at) setTimeout(syncLabs, 1500);
   };
-  onDel = id ? () => drop('labs', id) : null;
+  // Связь n оставляем, чтобы очистить строки в Notion: иначе они вернулись бы при следующей сверке
+  onDel = id ? async () => { const n = S.labs[id]?.n; if (!n) return drop('labs', id); await save('labs', id, { d: S.labs[id].d, lab: S.labs[id].lab || '', v: {}, n }, true); if (notion.at) setTimeout(syncLabs, 1500); } : null;
   modal(`<h2>${doc?.found ? 'Проверь, что прочиталось' : id ? 'Изменить сдачу' : 'Результаты анализов'}</h2><p class="soft" style="margin-top:6px">${doc?.found ? `Найдено показателей: ${doc.found}. Сверь каждую цифру с бланком.` : 'Заполни только то, что есть в бланке. В каждой строке: результат, единица, норма от и до.'}</p><form id="f"><div class="fields"><label for="f-d">Дата сдачи<input id="f-d" name="d" type="date" max="${today()}" value="${esc(doc?.d || today())}" required></label><label for="f-lab">Лаборатория<input id="f-lab" name="lab" value="${esc(doc?.lab || '')}" maxlength="80" autocomplete="off"></label></div>${ms.map(m => { const r = v[m.id] || {}, p = last[m.id] || {}, w = (k, l, x, dec = 1) => `<input name="${k}-${esc(m.id)}" aria-label="${esc(m.name)}: ${l}" placeholder="${l}" value="${esc(x ?? '')}" ${dec ? 'inputmode="decimal"' : 'maxlength="20"'} autocomplete="off">`; return `<fieldset><legend>${esc(m.name)}</legend><div class="lr">${w('v', 'число', r.v)}${w('u', 'единица', r.u ?? p.u ?? m.u, 0)}${w('l', 'от', r.v != null ? r.lo : p.lo)}${w('h', 'до', r.v != null ? r.hi : p.hi)}</div></fieldset>`; }).join('')}<p id="ferr" role="alert" style="color:var(--bad)"></p><div class="acts stick"><button class="btn">Сохранить</button><button type="button" class="btn gh" data-a="close">Отмена</button>${id ? '<button type="button" class="btn gh" data-a="del" style="color:var(--bad)">Удалить</button>' : ''}</div></form>`);
 }
 const toastIn = t => { const e = $('#ferr'); if (e) e.textContent = t; else toast(t); };
@@ -422,9 +420,10 @@ function areaCard(id) {
   return `<button class="lab" data-a="area" data-id="${id}" style="--k:${cc}"><div class="r"><b style="display:flex;gap:8px;align-items:center"><span style="color:${cc}">${icon(ic, 22)}</span>${name}</b>${icon('chevron-right', 18)}</div>${l ? `<div class="r"><span><span class="big">${mval(k, many ? avg(wk) : l.v)}</span> <span class="soft">${MX[k][1]}</span></span>${spark(smooth(s), cc)}</div><span class="soft">${many ? `${MX[k][0]}, среднее за 7 дней. До этого ${mval(k, avg(was))}` : `${MX[k][0]}, ${shortD(l.d)}`}${!many && s.length > 1 && k !== 'pace' ? `. ${signed(l.v - first.v, MX[k][3])} с ${shortD(first.d)}` : ''}</span>` : '<span class="soft">Записей пока нет</span>'}</button>`;
 }
 VIEWS.health = () => {
-  const m = metrics(cur), r = num(m.rec), sp = num(m.sperf), sl = num(m.sleep), st = num(m.strain), any = Object.keys(S.whoop).length;
+  const m = metrics(cur), r = num(m.rec), sl = num(m.sleep), st = num(m.strain), any = Object.keys(S.whoop).length;
   const all = markers().filter(x => hist(x.id).length), out = all.filter(x => Math.abs(verdict(hist(x.id).at(-1))[2]) === 1);
-  return `<section class="rings">${ring(r, 100, r == null ? '' : r >= 67 ? 'var(--c3)' : r >= 34 ? 'var(--c4)' : 'var(--c2)', 'Восстановление', fmt(r ?? 0, 0) + '%', r == null ? 'нет данных' : r >= 67 ? 'высокое' : r >= 34 ? 'среднее' : 'низкое')}${ring(sp ?? sl, sp != null ? 100 : 8, 'var(--c6)', 'Сон', sp != null ? fmt(sp, 0) + '%' : fmt(sl ?? 0) + ' ч', sl == null ? 'нет данных' : sp != null ? fmt(sl) + ' ч' : 'из 8 ч')}${ring(st, 21, 'var(--c1)', 'Нагрузка', fmt(st ?? 0), st == null ? 'нет данных' : 'из 21')}</section>
+  const now = [['Восстановление', r, '%', 3], ['Сон', sl, ' ч', 6], ['Нагрузка', st, '', 1]].filter(x => x[1] != null);
+  return `${now.length ? `<div class="now">${now.map(([n, v, u, c]) => `<div><b style="color:color-mix(in srgb,var(--c${c}) 80%,#fff)">${fmt(v)}${u}</b><small>${n}</small></div>`).join('')}</div>` : ''}
   ${any ? '' : `<section class="card"><h2>Загрузи историю из WHOOP</h2><p class="soft" style="margin:6px 0 12px">В приложении WHOOP открой «More», «App Settings», «Data Export». Архив придёт на почту, выбери его здесь.</p>${whoopBtn('Выбрать файл')}</section>`}
   <div class="areas">${Object.keys(AREAS).map(areaCard).join('')}</div>
   <section class="card"><div class="head" style="margin:0"><div><h2>Анализы</h2><p class="soft">${all.length ? out.length ? `Вне нормы: ${out.map(x => esc(x.name)).join(', ')}` : `Показателей: ${all.length}, вне нормы нет` : 'Доска готова, ждёт первых результатов'}</p></div><button class="btn gh" data-a="tab" data-id="labs">Открыть</button></div></section>`;
@@ -489,7 +488,7 @@ async function pull() {
     if (c.log) await pullLog(c.log);
     notion.at = new Date(); notion.err = '';
   } catch (e) { console.error(e); notion.err = why(e); if (/^(needs_reauth|server_not_connected|blocked_by_policy|approval_required|not_in_manifest)$/.test(e?.code)) { notion.tasks = null; notion.at = null; } }
-  busy = false; changed(); if (notion.at) pushDays();
+  busy = false; changed(); if (notion.at) { pushDays(); syncLabs(); }
 }
 const FIELDS = { sleep: 'Сон ч', steps: 'Шаги', km: 'Бег км', pace: 'Темп мин/км', kg: 'Вес кг', energy: 'Энергия' }; let logRows = {};
 async function pullLog(src) {
@@ -505,6 +504,56 @@ async function pullLog(src) {
 // Итог дня уходит в Notion одной строкой. Подпись в n хранит, что уже отправлено.
 const summary = d => { const m = metrics(d), names = list('quests').filter(q => isDone(q, d)).map(q => q.name); const p = { 'XP': D.day[d] || 0, 'Квесты': names.join(', ') + (S.days[d]?.adv ? `${names.length ? ', ' : ''}Приключение: ${advOf(d)}` : ''), 'Заметка': S.days[d]?.note || '' }; for (const [k, f] of Object.entries(FIELDS)) p[f] = num(m[k]); return p; };
 const sig = o => { let h = 7; for (const c of JSON.stringify(o)) h = (h * 31 + c.charCodeAt(0)) | 0; return String(h); };
+
+/* Анализы: одна строка Notion = один показатель. В документе n[показатель] = { p: страница, h: подпись последней сверки }.
+   Поменялось здесь, уходит в Notion; поменялось только там, приходит сюда. */
+const GROUPS = ['Железо', 'Общий анализ крови', 'Витамины и минералы', 'Щитовидная железа', 'Гормоны', 'Биохимия'];
+let labBusy = false, labAgain = false;
+async function syncLabs() {
+  const src = cfg().notion?.labs; if (!mcp || !src || !canSave) return; if (labBusy) { labAgain = true; return; } labBusy = true;
+  try {
+    const F = ['Показатель', 'Дата', 'Результат', 'Единица', 'Норма от', 'Норма до', 'Лаборатория'], tx = x => String(x ?? '').trim(), raw = await read({ data_source_url: src, filter_properties: F }), full = raw.length < 1200;
+    const rows = raw.filter(r => pid(r.url)).map(r => ({ p: pid(r.url), d: tx(r['date:Дата:start']).slice(0, 10), name: tx(r['Показатель']), v: num(r['Результат']), u: tx(r['Единица']), lo: num(r['Норма от']), hi: num(r['Норма до']), lab: tx(r['Лаборатория']) }));
+    const by = Object.fromEntries(rows.map(r => [r.p, r])), key = r => sig([r.d, r.name.toLowerCase(), r.v, r.u, r.lo, r.hi, r.lab]);
+    const L = structuredClone(S.labs), M = Object.fromEntries(MARKERS.map(([id, name, , g]) => [id, { name, g }])), fresh = {}, dirty = new Set(), seen = new Set();
+    for (const [id, m] of Object.entries(S.markers)) M[id] = { ...M[id], ...m };
+    const cell = (l, k) => { const c = l.v?.[k]; return c && num(c.v) != null && M[k]?.name ? { d: l.d, name: tx(M[k].name), v: num(c.v), u: tx(c.u), lo: num(c.lo), hi: num(c.hi), lab: tx(l.lab) } : null; };
+    for (const [id, l] of Object.entries(L)) for (const [k, n] of Object.entries(l.n || {})) {
+      const r = by[n.p], c = cell(l, k), same = c && key(c) === n.h;
+      if (!r) { if (!full) { seen.add(n.p); continue; } if (same || !c) delete l.v?.[k]; delete l.n[k]; dirty.add(id); continue; }
+      if (same && key(r) !== n.h) { delete l.v[k]; delete l.n[k]; dirty.add(id); } else seen.add(n.p);
+    }
+    for (const r of rows) {
+      if (seen.has(r.p) || !r.name || r.v == null || !/^\d{4}-\d\d-\d\d$/.test(r.d) || r.d > today()) continue;
+      let k = Object.keys(M).find(k => tx(M[k].name).toLowerCase() === r.name.toLowerCase()); if (!k) { k = 'm' + newId(); M[k] = fresh[k] = { name: r.name, u: r.u, g: 'Другое' }; }
+      let id = Object.keys(L).find(i => L[i].d === r.d && !L[i].n?.[k] && num(L[i].v?.[k]?.v) === r.v);
+      if (!id) { id = Object.keys(L).find(i => L[i].d === r.d && tx(L[i].lab) === r.lab && !L[i].v?.[k] && !L[i].n?.[k]) || `${r.d}-${newId()}`; L[id] ||= { d: r.d, lab: r.lab, v: {} }; (L[id].v ||= {})[k] = { v: r.v, u: r.u, lo: r.lo, hi: r.hi }; }
+      (L[id].n ||= {})[k] = { p: r.p, h: key(r) }; dirty.add(id);
+    }
+    for (const [k, m] of Object.entries(fresh)) await save('markers', k, m, true);
+    const props = (c, k) => ({ 'Показатель': c.name, 'date:Дата:start': c.d, 'date:Дата:is_datetime': 0, 'Результат': c.v, 'Единица': c.u, 'Норма от': c.lo, 'Норма до': c.hi, 'Лаборатория': c.lab, 'Группа': GROUPS.includes(M[k].g) ? M[k].g : 'Другое' });
+    for (const [id, l] of Object.entries(L)) {
+      const was = JSON.stringify(S.labs[id]); let err = null; l.n ||= {}; l.v ||= {};
+      try {
+        for (const [k, n] of Object.entries(l.n)) {
+          const c = cell(l, k); if (c && key(c) === n.h) continue; if (!by[n.p]) continue;
+          await call('notion-update-page', { page_id: n.p, command: 'update_properties', properties: c ? props(c, k) : { 'Результат': null } });
+          if (c) n.h = key(c); else delete l.n[k]; dirty.add(id);
+        }
+        const add = Object.keys(l.v).filter(k => !l.n[k] && cell(l, k));
+        if (add.length) {
+          const cs = add.map(k => cell(l, k)), r = await call('notion-create-pages', { allow_async: false, parent: { type: 'data_source_id', data_source_id: src.replace('collection://', '') }, pages: cs.map((c, i) => ({ properties: Object.fromEntries(Object.entries(props(c, add[i])).filter(([, v]) => v != null && v !== '')) })) });
+          const ids = (r?.pages || []).map(p => pid(p.url || p.id)); if (ids.length === add.length && ids.every(Boolean)) { add.forEach((k, i) => { l.n[k] = { p: ids[i], h: key(cs[i]) }; }); dirty.add(id); }
+        }
+      } catch (e) { err = e; }
+      // Пока шла сверка, сдачу могли поправить: тогда правку не трогаем и сверяем ещё раз
+      if (dirty.has(id)) { if (JSON.stringify(S.labs[id]) !== was) labAgain = true; else if (Object.keys(l.v).length || Object.keys(l.n).length) await save('labs', id, l, true); else if (S.labs[id]) await drop('labs', id); }
+      if (err) throw err;
+    }
+    notion.labAt = new Date(); notion.labErr = '';
+  } catch (e) { console.error(e); notion.labErr = 'Анализы не сверились с Notion. ' + why(e); }
+  labBusy = false; changed(); if (labAgain) { labAgain = false; setTimeout(syncLabs, 1500); }
+}
 let pushT, pushing = false;
 const later = () => { clearTimeout(pushT); pushT = setTimeout(pushDays, 9000); };
 async function pushDays() {

@@ -95,7 +95,7 @@ ol{padding-left:20px;margin:8px 0;display:grid;gap:8px}
 
 main>.hide,.hide{position:absolute;width:1px;height:1px;min-height:0;padding:0;opacity:0;overflow:hidden}.hide:focus-visible+*,label.btn:has(+.hide:focus-visible){outline:2px solid var(--sand);outline-offset:2px}
 label.btn{display:inline-flex;font-size:16px;cursor:pointer}
-.rings{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:12px;max-width:620px;width:100%;margin:auto;padding:6px 0}.ring{text-align:center;display:grid;justify-items:center;gap:1px;font-size:14px}.ring svg{width:100%;max-width:130px;margin-bottom:6px}.ring text{font:700 23px Raleway,sans-serif;font-variant-numeric:lining-nums;fill:#fff}.ring small{font-size:13px;color:var(--soft)}
+.now{display:grid;grid-template-columns:repeat(auto-fit,minmax(90px,1fr));gap:12px;text-align:center}.now b{display:block;font-size:22px;line-height:1.2}.now small{font-size:13px;color:var(--soft)}
 .areas,.labs{display:grid;grid-template-columns:repeat(auto-fill,minmax(min(100%,270px),1fr));gap:12px}
 .lab{background:var(--card);border-radius:18px;padding:14px 16px;text-align:left;display:grid;gap:8px;align-content:start}.lab .r,.r2{display:flex;justify-content:space-between;align-items:center;gap:10px}.lab .big{font-size:26px}
 .tag{font-size:14px;font-weight:700;white-space:nowrap}.spark{width:110px;height:38px;flex:none}
