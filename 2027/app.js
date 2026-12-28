@@ -9,15 +9,13 @@ const plural = (n, a, b, c) => { n = Math.abs(n) % 100; const k = n % 10; return
 const iso = d => `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, '0')}-${String(d.getDate()).padStart(2, '0')}`;
 const dt = s => { const [y, m, d] = s.split('-').map(Number); return new Date(y, m - 1, d, 12); };
 const add = (s, n) => { const d = dt(s); d.setDate(d.getDate() + n); return iso(d); };
-const diff = (a, b) => Math.round((dt(b) - dt(a)) / 864e5);
 const today = () => iso(new Date());
-const monday = s => add(s, -((dt(s).getDay() + 6) % 7));
 const say = (s, o) => dt(s).toLocaleDateString('ru-RU', o);
 const YEAR = 2027, Y0 = `${YEAR}-01-01`, Y1 = `${YEAR}-12-31`;
 const quarter = s => s < Y0 ? 1 : s > Y1 ? 4 : Math.ceil((dt(s).getMonth() + 1) / 3);
 
 /* ---------- Хранилище: общая база страницы или localStorage вне Claude ---------- */
-const COLS = ['config', 'quests', 'goals', 'bosses', 'days', 'labs', 'markers', 'whoop'];
+const COLS = ['config', 'labs', 'markers', 'whoop'];
 const S = Object.fromEntries(COLS.map(c => [c, {}]));
 const LS = 'arch2027', chain = {};
 let db = null, mcp = null, ready = false, canSave = false;
@@ -46,7 +44,7 @@ const newId = () => Date.now().toString(36) + Math.random().toString(36).slice(2
 async function boot() {
   if (!window.claude?.use) {
     try { Object.assign(S, JSON.parse(localStorage.getItem(LS)) || {}); } catch {}
-    if (!S.config.main) Object.assign(S, structuredClone(DEFAULTS), { days: S.days || {} });
+    if (!S.config.main) Object.assign(S, structuredClone(DEFAULTS));
     canSave = ready = true; notice('Страница открыта вне Claude: прогресс хранится только в этом браузере, Notion не подключён.'); changed(); return;
   }
   const late = setTimeout(() => notice('База пока не отвечает. Данные появятся, как только вернётся связь.'), 10000);
@@ -62,54 +60,44 @@ async function boot() {
   }, () => { clearTimeout(late); canSave = false; notice('Связь с базой потеряна. Обнови страницу, чтобы продолжить.'); });
 }
 
-/* ---------- Правила игры: всё считается из записей, счётчиков нет ---------- */
-// У каждой сферы своя гора из десяти уровней. Полная высота в XP: цели и шаги сферы плюс 70% годовых привычек.
-// Готовое число хранится в сфере (top), чтобы новая привычка не опускала уже взятый уровень.
+/* ---------- Правила: цели и шаги живут в Notion, здесь только последняя прочитанная копия (config/goals) ----------
+   Строка копии: { id, u: ссылка, n: название, k: тип, s: сфера, q: квартал, ok, a: старт, v: сейчас, b: хочу, e: единица, auto, w: вес } */
 const CAMPS = ['Подножие', 'Роща', 'Ручей', 'Луг', 'Каменная тропа', 'Перевал', 'Ледник', 'Над облаками', 'Гребень', 'Вершина'];
-const topOf = s => s.top || Math.max(2500, Math.round((quests().filter(q => q.sphere === s.id).reduce((n, q) => n + q.xp * q.per, 0) * 36.4 + list('goals').filter(g => g.sphere === s.id).reduce((n, g) => n + (g.xp || 1000), 0) + stepsOf(s.id).reduce((n, x) => n + (x.xp || 200), 0)) / 100) * 100);
-const stepsOf = id => list('bosses').flatMap(b => Object.entries(b.steps || {}).filter(([, x]) => x && !x.gone && x.sphere === id).map(([k, x]) => ({ ...x, id: k, b: b.id, q: b.q }))).sort((x, y) => x.q - y.q || (x.o ?? 99) - (y.o ?? 99));
-// Последний уровень открывают только выполненные цели, а если целей нет, то шаги
-function place(s, xp) {
-  const top = topOf(s), raw = 9 * Math.sqrt(xp / top), gs = list('goals').filter(g => g.sphere === s.id), st = stepsOf(s.id), open = gs.length ? gs.every(g => goalPart(g) >= 1) : st.every(x => x.done);
-  if (raw >= 9) return open ? { l: 10, p: 1, f: 1, xp, left: 0 } : { l: 9, p: .965, f: 1, xp, left: 0, gate: gs.length ? gs.filter(g => goalPart(g) < 1).length : st.filter(x => !x.done).length, what: gs.length ? 'g' : 's' };
-  const l = 1 + Math.floor(raw); return { l, p: raw / 9, f: raw - l + 1, xp, left: Math.max(1, Math.ceil(top * (l / 9) ** 2 - xp)) };
+const TASK = 30, rowsOf = (k, id) => (S.config.goals?.rows || []).filter(r => r.k === k && r.s === id);
+const goalsOf = id => rowsOf('Цель', id).map(self), stepsOf = id => rowsOf('Шаг', id).sort((x, y) => x.q - y.q), peakOf = id => rowsOf('Вершина', id)[0] || { n: sphere(id).goal || '' };
+// Цели, которые считаются сами из анализов и пробежек
+function self(g) {
+  if (/анализ/i.test(g.auto || '')) {
+    const ds = Object.values(S.labs).filter(l => Object.keys(l.v || {}).length).map(l => l.d).sort(); if (!ds.length) return { ...g, v: null };
+    const out = d => markers().filter(m => { const r = hist(m.id).filter(x => x.d <= d).at(-1); return r && Math.abs(verdict(r)[2]) === 1; }).length;
+    return { ...g, a: g.a ?? out(ds[0]), v: out(ds.at(-1)) };
+  }
+  if (/темп/i.test(g.auto || '')) { const p = series('pace'); if (!p.length) return { ...g, v: null }; return { ...g, a: g.a ?? avg(p.slice(0, 3)), v: avg(p.filter(x => x.d > add(p.at(-1).d, -28))) }; }
+  return g;
+}
+const goalPart = g => g.v == null || g.b == null ? 0 : g.v === g.b ? 1 : g.a == null || g.b === g.a ? 0 : clamp((g.v - g.a) / (g.b - g.a), 0, 1);
+// Вершину открывают выполненные цели, а если целей нет, то все шаги
+function place(id, xp) {
+  const gs = goalsOf(id), st = stepsOf(id), rest = gs.length ? gs.filter(g => goalPart(g) < 1).length : st.filter(x => !x.ok).length;
+  if (!rest && (gs.length || st.length)) return { l: 10, p: 1, f: 1 };
+  const top = gs.reduce((n, g) => n + (g.w || 1000), 0) + st.reduce((n, x) => n + (x.w || 200), 0) + 600, raw = 9 * Math.sqrt(xp / top);
+  if (raw >= 8.7) return { l: 9, p: .965, f: 1, gate: rest, what: gs.length ? 'g' : 's' };
+  const l = 1 + Math.floor(raw); return { l, p: raw / 9, f: raw - l + 1 };
 }
 const cfg = () => S.config.main || { spheres: [], notion: {}, areaMap: {} };
 const sphere = id => cfg().spheres.find(s => s.id === id) || { id, name: 'Без сферы', c: 1 };
 const col = id => `var(--c${sphere(id).c})`;
-const list = c => Object.entries(S[c]).map(([id, v]) => ({ ...v, id })).sort((a, b) => (a.o ?? 99) - (b.o ?? 99));
-const quests = () => list('quests').filter(q => !q.off);
-const TASK = 30;
-// Раз в неделю одна оценка на сферу: доля недельной нормы привычек. Каждый день отмечать ничего не нужно.
-const MARKS = [['Слабо', .3], ['Нормально', .7], ['Отлично', 1]], weekXp = id => quests().filter(q => q.sphere === id).reduce((n, q) => n + q.xp * q.per, 0);
-const ratedWeek = () => dt(today()).getDay() ? add(monday(today()), -7) : monday(today());
 let device = {}; // показатели из Notion: {дата: {sleep, steps, km, pace, kg, energy}}
-const metrics = d => { const o = { ...(device[d] || {}), ...(whoopDays()[d] || {}) }; for (const [k, v] of Object.entries(S.days[d]?.m || {})) if (v != null && v !== '') o[k] = v; return o; };
-const isDone = (q, d) => { const v = S.days[d]?.q?.[q.id]; return v === 1 || (v !== -1 && !!q.auto && (metrics(d)[q.auto] ?? 0) >= (q.min || 1)); };
-const goalPart = g => g.start == null || g.value == null || g.target === g.start ? 0 : clamp((g.value - g.start) / (g.target - g.start), 0, 1);
-
+const metrics = d => ({ ...(device[d] || {}), ...(whoopDays()[d] || {}) });
 function derive() {
-  const D = { sph: {} }, T = today(), wk = {}, seen = new Set();
-  const gain = (s, x) => { if (s) D.sph[s] = (D.sph[s] || 0) + x; }, all = list('quests');
-  D.day = {}; const put = (s, x, d) => { gain(s, x); D.day[d] = (D.day[d] || 0) + x; };
-  const dates = [...new Set([...Object.keys(S.days), ...Object.keys(device), ...Object.keys(whoopDays())])].filter(d => d <= T).sort();
-  for (const d of dates) {
-    const w = wk[monday(d)] ||= {};
-    for (const q of all) if (isDone(q, d)) { put(q.sphere, q.xp, d); w[q.sphere] = (w[q.sphere] || 0) + q.xp; }
-    for (const [id, t] of Object.entries(S.days[d]?.tasks || {})) if (t?.x && !seen.has(id)) { seen.add(id); put(t.s, t.x, d); }
-  }
-  // Оценка недели добирает до своей доли то, что ещё не засчиталось само из WHOOP и телефона
-  for (const d of dates) for (const [s, r] of Object.entries(S.days[d]?.w || {})) if (r?.k >= 0) put(s, Math.max(0, Math.round(r.x * MARKS[r.k][1]) - (wk[monday(d)]?.[s] || 0)), d);
-  for (const b of list('bosses')) for (const x of Object.values(b.steps || {})) if (x && !x.gone && x.done) gain(x.sphere, x.xp || 200);
-  for (const g of list('goals')) gain(g.sphere, Math.round(goalPart(g) * (g.xp || 1000)));
-  D.credited = seen; D.at = Object.fromEntries(cfg().spheres.map(s => [s.id, place(s, D.sph[s.id] || 0)])); D.lv = Object.fromEntries(Object.entries(D.at).map(([k, x]) => [k, x.l]));
-  return D;
+  const at = {}; for (const { id } of cfg().spheres) at[id] = place(id, (S.config.goals?.done?.[id] || 0) * TASK + stepsOf(id).reduce((n, x) => n + (x.ok ? x.w || 200 : 0), 0) + goalsOf(id).reduce((n, g) => n + goalPart(g) * (g.w || 1000), 0));
+  return { at, lv: Object.fromEntries(Object.entries(at).map(([k, x]) => [k, x.l])) };
 }
 
 /* ---------- Состояние экрана ---------- */
 let wCache = null, wSrc = null;
-let tab = 'home', sid = null, cur = today(), D = derive(), prev = null, frame = 0, seenToday = today();
-const TITLES = { home: 'Вершина 2027', labs: 'Анализы', links: 'Связи' };
+let tab = 'home', sid = null, D = { at: {}, lv: {} }, shown = '', frame = 0, seenToday = today();
+const TITLES = { home: 'Вершина 2027', labs: 'Анализы', links: 'Подключения' };
 const bodyId = () => cfg().spheres.find(s => s.id === 'body' || s.art === 'sport')?.id;
 function changed() { cancelAnimationFrame(frame); frame = requestAnimationFrame(render); }
 const typing = () => { const a = document.activeElement; return a && $('#main').contains(a) && /INPUT|TEXTAREA|SELECT/.test(a.tagName); };
@@ -124,16 +112,20 @@ function party() {
   if (calm.matches) return;
   for (let i = 0; i < 46; i++) { const e = document.createElement('i'); e.className = 'cf'; e.style.cssText = `left:${Math.random() * 100}vw;background:var(--c${i % 6 + 1});animation-delay:${Math.random() * .5}s;--dx:${Math.random() * 200 - 100}px;--r:${Math.random() * 1400}deg`; ($('#dlg').open ? $('#dlg') : document.body).append(e); setTimeout(() => e.remove(), 3000); }
 }
+// Уровень растёт в Notion, пока страница закрыта, поэтому последний показанный уровень хранится в базе (config/levels)
+let waitLv;
 function celebrate() {
-  if (prev && canSave) {
-    const up = cfg().spheres.filter(s => D.lv[s.id] > (prev.lv[s.id] || 1));
-    if (up.length) { levelUp(up[0], D.at[up[0].id]); up.slice(1).forEach(s => toast(`${s.name}: ${D.lv[s.id]}-й уровень`)); }
-  }
-  prev = canSave ? D : null;
+  if (!canSave || !notion.at || (cfg().notion.labs && !notion.labAt && !notion.labErr)) return;
+  // Только что сверенные анализы доходят до базы чуть позже
+  if (notion.labAt && Date.now() - notion.labAt < 1500) { clearTimeout(waitLv); waitLv = setTimeout(changed, 1600); return; }
+  const old = S.config.levels?.lv, lv = Object.fromEntries(Object.entries(D.lv).map(([k, l]) => [k, Math.max(l, old?.[k] || 0)])), now = JSON.stringify(lv); if (now === shown) return; shown = now; if (JSON.stringify(old) === now) return;
+  save('config', 'levels', { lv }, true).catch(() => {}); if (!old) return;
+  const up = cfg().spheres.filter(s => D.lv[s.id] > (old[s.id] || 1)); if (!up.length) return;
+  levelUp(up[0], D.at[up[0].id]); up.slice(1).forEach(s => toast(`${s.name}: ${D.lv[s.id]}-й уровень`));
 }
 // Большое поздравление только за новый лагерь: редкое событие и должно быть редким
 function levelUp(s, x) {
-  modal(`<div class="lvlup" style="--k:${col(s.id)}">${ART.badge(col(s.id), cfg().spheres.indexOf(s))}<span class="no">${x.l}</span><h2>${x.l === 10 ? `Вершина взята: ${esc(s.name)}` : CAMPS[x.l - 1]}</h2><p>${x.l === 10 ? esc(s.goal || 'Цель 2027 достигнута.') : `${esc(s.name)}, ${x.l}-й уровень из 10.${x.l === 9 ? ' Выше только вершина.' : ''}`}</p><button class="btn" data-a="close">Идём дальше</button></div>`);
+  modal(`<div class="lvlup" style="--k:${col(s.id)}">${ART.badge(col(s.id), cfg().spheres.indexOf(s))}<span class="no">${x.l}</span><h2>${x.l === 10 ? `Вершина взята: ${esc(s.name)}` : CAMPS[x.l - 1]}</h2><p>${x.l === 10 ? esc(peakOf(s.id).n || 'Цель 2027 достигнута.') : `${esc(s.name)}, ${x.l}-й уровень из 10.${x.l === 9 ? ' Выше только вершина.' : ''}`}</p><button class="btn" data-a="close">Идём дальше</button></div>`);
   const g = $('#bd'); walk(g, Math.max(0, (x.l - 2) / 9), x.p, 1.1); party(); navigator.vibrate?.([20, 60, 40]);
 }
 function walk(g, from, to, k) {
@@ -143,14 +135,14 @@ function walk(g, from, to, k) {
 }
 function render() {
   if (!ready) return;
-  if (!S.config.main) { if (canSave) $('#main').innerHTML = `<div class="card"><h2>Гора пока пустая</h2><p style="margin:12px 0">Начни со стартового набора сфер и привычек. Всё можно поменять.</p><button class="btn" data-a="seed">Начать подъём</button></div>`; return; }
+  if (!S.config.main) { if (canSave) $('#main').innerHTML = `<div class="card"><h2>Гора пока пустая</h2><p style="margin:12px 0">Начни со стартового набора сфер.</p><button class="btn" data-a="seed">Начать подъём</button></div>`; return; }
   D = derive(); if (!typing() && !dlg.open) celebrate(); top(); drawMap();
   if (typing()) return;
   const open = [...document.querySelectorAll('#main details[open]')].map(e => e.id);
-  $('#main').innerHTML = VIEWS[tab](); open.forEach(i => i && document.getElementById(i) && (document.getElementById(i).open = true)); charts();
+  $('#main').style.setProperty('--k', tab === 'sphere' ? col(sid) : 'var(--c1)'); $('#main').innerHTML = VIEWS[tab](); open.forEach(i => i && document.getElementById(i) && (document.getElementById(i).open = true)); charts();
 }
 function top() {
-  $('#top').innerHTML = `<div class="bar">${tab === 'home' ? '<span></span>' : `<button data-a="back" aria-label="Назад">${icon('chevron-left', 26)}</button>`}<h1>${tab === 'area' ? AREAS[area][0] : tab === 'sphere' ? esc(sphere(sid).name) : TITLES[tab]}</h1><button data-a="menu" aria-label="Меню">${icon('list', 24)}</button></div>`;
+  $('#top').innerHTML = `<div class="bar">${tab === 'home' ? '<span></span>' : `<button data-a="back" aria-label="Назад">${icon('chevron-left', 26)}</button>`}<h1>${tab === 'area' ? AREAS[area][0] : tab === 'sphere' ? esc(sphere(sid).name) : TITLES[tab]}</h1><button data-a="tab" data-id="links" aria-label="Подключения">${icon('settings', 24)}</button></div>`;
 }
 let mapKey = '', stood = {}; const kind = () => innerWidth < 560 ? 0 : innerWidth < 861 ? 1 : 2; let kindNow = kind();
 function drawMap() {
@@ -172,35 +164,37 @@ addEventListener('resize', () => { if (kind() !== kindNow) { kindNow = kind(); m
 /* ---------- Экраны ---------- */
 const VIEWS = {};
 const pace = v => { const s = Math.round(v * 60); return `${Math.floor(s / 60)}:${String(s % 60).padStart(2, '0')}`; };
-const unpace = v => { const m = /^(\d+)[:.,](\d{2})$/.exec(String(v).trim()); return m ? +m[1] + m[2] / 60 : num(v); };
 
-const goalVal = (g, v) => v == null ? 'не задано' : (g.pace ? pace(v) : fmt(v)) + (g.unit ? ' ' + g.unit : '');
-const goalHtml = g => { const p = goalPart(g); return `<button class="goal" data-a="bump" data-id="${esc(g.id)}" style="--k:${col(g.sphere)}"><b>${esc(g.name)}</b><span class="track" role="img" aria-label="${Math.round(p * 100)} процентов"><i style="width:${p * 100}%"></i></span><span class="r"><span>${g.value == null ? 'Поставить первое значение' : `Сейчас ${esc(goalVal(g, g.value))}`}</span><span class="soft">цель ${esc(goalVal(g, g.target))}</span></span></button>`; };
-const stepRow = (x, edit) => `<div class="row ${x.done ? 'done' : ''}" style="--k:${col(x.sphere)}"><button class="hit" data-a="step" data-id="${esc(x.b)}" data-s="${esc(x.id)}" aria-pressed="${!!x.done}"><i class="box">${x.done ? icon('check', 16) : ''}</i><span>${esc(x.t)}</span></button>${edit ? `<button class="icb" data-a="editStep" data-id="${esc(x.b)}" data-s="${esc(x.id)}" aria-label="Изменить шаг">${icon('pencil', 16)}</button>` : ''}</div>`;
+const url = u => /^https:\/\//.test(u || '') ? `href="${esc(u)}" target="_blank" rel="noopener"` : '';
+const goalVal = (g, v) => (/мин\/км/.test(g.e || '') ? pace(v) : fmt(v)) + (g.e ? ' ' + g.e : '');
+const goalHtml = g => { const p = goalPart(g); return `<a class="goal" ${url(g.u)}><b>${esc(g.n)}</b><span class="track" role="img" aria-label="${Math.round(p * 100)} процентов"><i style="width:${p * 100}%"></i></span><span class="r"><span>${g.v != null ? `Сейчас ${esc(goalVal(g, g.v))}` : /анализ/i.test(g.auto || '') ? 'Появится после анализов' : g.auto ? 'Появится после пробежек' : 'Впиши «Сейчас» в Notion'}</span>${g.b == null ? '' : `<span class="soft">цель ${esc(goalVal(g, g.b))}</span>`}</span></a>`; };
+const stepRow = x => `<a class="row ${x.ok ? 'done' : ''}" ${url(x.u)}><i class="box">${x.ok ? icon('check', 16) : ''}</i><span>${esc(x.n)}</span></a>`;
+const taskRow = t => `<a class="row" ${url(t.url)}><span>${esc(t.name)}</span>${t.due ? `<small class="${t.due < today() ? 'late' : 'soft'}">${shortD(t.due)}</small>` : ''}</a>`;
 
-// Главный экран: горы, одно главное дело и раз в неделю вопрос про неделю
 VIEWS.home = () => {
-  const T = today(), w = ratedWeek(), wd = (dt(T).getDay() + 6) % 7, ask = (wd === 6 || wd < 3) && cfg().spheres.some(s => weekXp(s.id)) && !Object.keys(S.days[w]?.w || {}).length;
-  const t = notion.tasks?.[0], st = cfg().spheres.flatMap(s => stepsOf(s.id)).filter(x => !x.done).sort((x, y) => x.q - y.q || (x.o ?? 99) - (y.o ?? 99))[0];
-  const one = t ? [t.name, `${esc(sphere(t.s)?.name || '')}${t.due ? `, ${t.due < T ? 'срок был' : 'до'} ${say(t.due, { day: 'numeric', month: 'long' })}` : ''}`, t.s, `<a class="one" ${/^https:\/\//.test(t.url) ? `href="${esc(t.url)}"` : ''} target="_blank" rel="noopener"`, 'a'] : st ? [st.t, `${esc(sphere(st.sphere).name)}, ${st.q}-й квартал`, st.sphere, `<button class="one" data-a="sphere" data-id="${esc(st.sphere)}"`, 'button'] : null;
-  return `${ask ? `<button class="one wk" data-a="week"><span><b>Как прошла неделя?</b><span class="soft">Одно касание на сферу, и горы подрастут</span></span>${icon('chevron-right', 22)}</button>` : ''}
-  ${one ? `${one[3]} style="--k:${col(one[2])}"><span><span class="soft">${t ? 'Главное сейчас' : 'Ближайший большой шаг'}</span><b>${esc(one[0])}</b><span class="soft">${one[1]}</span></span>${icon('chevron-right', 22)}</${one[4]}>` : ''}${notion.err && !notion.tasks ? `<p class="soft">${esc(notion.err)}</p>` : ''}`;
+  const T = today(), ev = (cal.list || []).filter(e => e.end > Date.now()), t = notion.tasks?.[0], Q = quarter(T), hm = d => d.toLocaleTimeString('ru-RU', { hour: '2-digit', minute: '2-digit' });
+  const st = cfg().spheres.flatMap(s => stepsOf(s.id)).filter(x => !x.ok && x.q <= Q).sort((x, y) => x.q - y.q)[0];
+  const d = [T, add(T, -1)].find(d => ['rec', 'sleep', 'strain'].some(k => metrics(d)[k] != null)), m = d ? metrics(d) : {}, now = [['Восстановление', m.rec, '%', 3], ['Сон', m.sleep, ' ч', 6], ['Нагрузка', m.strain, '', 1]].filter(x => x[1] != null);
+  const main = t ? ['Главная задача', t.name, `${sphere(t.s).name}${t.due ? `, ${t.due < T ? 'срок был' : 'до'} ${say(t.due, { day: 'numeric', month: 'long' })}` : ''}`, t.url, t.s] : null;
+  const box = ([a, b, c, u, s]) => `<a class="one" ${url(u)} style="--k:${col(s)}"><span class="soft">${a}</span><b>${esc(b)}</b><span class="soft">${esc(c)}</span></a>`;
+  return `${now.length ? `<div class="now card">${now.map(([n, v, u, c]) => `<div><b style="color:color-mix(in srgb,var(--c${c}) 75%,#fff)">${fmt(v)}${u}</b><small>${n}</small></div>`).join('')}</div>` : ''}<div class="ones">${main ? box(main) : ''}${st ? box(['Большой шаг квартала', st.n, sphere(st.s).name, st.u, st.s]) : ''}${cal.list ? `<section class="one" style="--k:var(--sand)"><span class="soft">Встречи сегодня</span>${cal.off ? '<b>Отпуск, встречи скрыты</b>' : ev.length ? ev.slice(0, 4).map(e => `<a class="ev" ${url(e.url)}><b>${hm(e.start)}</b><span>${esc(e.name)}</span></a>`).join('') : '<b>Свободно</b>'}</section>` : ''}</div>${notion.err ? `<p class="soft">${esc(notion.err)}</p>` : ''}`;
 };
 VIEWS.sphere = () => {
-  const s = sphere(sid), x = D.at[sid], gs = list('goals').filter(g => g.sphere === sid), st = stepsOf(sid), Q = quarter(today()), now = st.filter(x => !x.done && x.q <= Q), k = `--k:${col(sid)}`;
-  return `<section class="card peakc" style="${k}"><p class="soft">На вершине, цель 2027</p><button class="plain" data-a="editSphere" data-id="${esc(sid)}"><h2>${esc(s.goal || 'Впиши цель года')}</h2></button><div class="lv" role="img" aria-label="${x.l}-й уровень из 10">${CAMPS.map((_, i) => `<i style="--p:${i + 1 < x.l || x.l === 10 ? 100 : i + 1 === x.l ? Math.max(6, x.f * 100) : 0}%"></i>`).join('')}</div><p><b>${x.l}-й уровень</b> <span class="soft">${x.l === 10 ? 'Вершина взята' : x.gate ? `Для вершины осталось выполнить: ${x.gate} ${x.what === 'g' ? plural(x.gate, 'цель', 'цели', 'целей') : plural(x.gate, 'шаг', 'шага', 'шагов')}` : `дальше ${CAMPS[x.l].toLowerCase()}`}</span></p></section>
+  const x = D.at[sid], pk = peakOf(sid), gs = goalsOf(sid), st = stepsOf(sid), Q = quarter(today()), now = st.filter(x => !x.ok && x.q <= Q), ts = (notion.tasks || []).filter(t => t.s === sid);
+  return `<a class="card peakc" ${url(pk.u)}><span class="soft">На вершине, цель 2027</span><h2>${esc(pk.n || 'Впиши цель года в Notion')}</h2><div class="lv" role="img" aria-label="${x.l}-й уровень из 10">${CAMPS.map((_, i) => `<i style="--p:${i + 1 < x.l || x.l === 10 ? 100 : i + 1 === x.l ? Math.max(6, x.f * 100) : 0}%"></i>`).join('')}</div><span><b>${x.l}-й уровень,</b> ${x.l === 10 ? 'вершина взята' : x.gate ? `до вершины осталось: ${x.gate} ${x.what === 'g' ? plural(x.gate, 'цель', 'цели', 'целей') : plural(x.gate, 'шаг', 'шага', 'шагов')}` : `дальше ${CAMPS[x.l].toLowerCase()}`}</span></a>
   ${sid === bodyId() ? bodyHtml() : ''}
-  <div class="w6 col"><section class="card"><div class="head"><h2>Цели</h2><button class="icb" data-a="editGoal" data-s="${esc(sid)}" aria-label="Новая цель">${icon('plus', 20)}</button></div>${gs.map(goalHtml).join('') || '<p class="soft">Здесь ведут большие шаги.</p>'}</section></div>
-  <div class="w6 col"><section class="card" style="${k}"><h2>Большие шаги</h2>${now.map(x => stepRow(x)).join('') || `<p class="soft" style="margin-top:8px">${st.length ? 'На этот квартал всё.' : 'Шагов пока нет.'}</p>`}<details id="steps"><summary>Весь год</summary>${[1, 2, 3, 4].map(q => { const r = st.filter(x => x.q === q); return r.length ? `<h3 class="soft" style="margin-top:14px">${q}-й квартал</h3>${r.map(x => stepRow(x, 1)).join('')}` : ''; }).join('')}<button class="btn gh" style="margin-top:12px" data-a="editStep" data-id="q${Q}" data-w="${esc(sid)}">${icon('plus', 18)}Шаг</button></details></section></div>`;
+  <div class="w6 col">${gs.length ? `<section class="card"><h2>Цели</h2>${gs.map(goalHtml).join('')}</section>` : ''}${ts.length ? `<section class="card"><h2>Задачи</h2>${ts.slice(0, 5).map(taskRow).join('')}${ts.length > 5 ? `<p class="soft" style="margin-top:10px">И ещё ${ts.length - 5} в Notion</p>` : ''}</section>` : ''}</div>
+  <div class="w6 col">${st.length ? `<section class="card"><h2>Большие шаги</h2>${now.map(stepRow).join('') || '<p class="soft" style="margin-top:8px">На этот квартал всё.</p>'}<details id="steps"><summary>Весь год</summary>${[1, 2, 3, 4].map(q => { const r = st.filter(x => x.q === q); return r.length ? `<h3 class="soft">${q}-й квартал</h3>${r.map(stepRow).join('')}` : ''; }).join('')}</details></section>` : ''}</div>`;
 };
 
 VIEWS.links = () => {
-  const c = cfg().notion || {}, last = s => notion.last?.[s], row = (i, n, t, ok) => `<div class="src"><span class="${ok ? 'o' : 'soft'}">${icon(i, 26)}</span><div><b>${n}</b><p class="soft">${t}</p></div></div>`;
-  const when = d => d ? `последняя запись ${say(d, { day: 'numeric', month: 'long' })}` : 'записей ещё нет';
+  const c = cfg().notion || {}, last = s => notion.last?.[s], at = d => d.toLocaleTimeString('ru-RU', { hour: '2-digit', minute: '2-digit' }), w = Object.keys(whoopDays()).sort().at(-1);
+  const row = (i, n, t, ok) => `<div class="src"><span class="${ok ? 'o' : 'soft'}">${icon(i, 26)}</span><div><b>${n}</b><p class="soft">${t}</p></div></div>`;
   const body = JSON.stringify({ parent: { type: 'data_source_id', data_source_id: (c.log || 'collection://ID_БАЗЫ').replace('collection://', '') }, properties: { 'Запись': { title: [{ text: { content: 'Телефон' } }] }, 'Дата': { date: { start: 'ДАТА' } }, 'Источник': { select: { name: 'Телефон' } }, 'Шаги': { number: 0 }, 'Сон ч': { number: 0 }, 'Бег км': { number: 0 } } }, null, 2);
-  return `<section class="card w6"><h2>Что подключено</h2><div style="margin-top:10px">${row('laptop', 'Телефон, планшет, компьютер', db ? 'Один прогресс на всех экранах, где открыта эта страница.' : 'Сейчас прогресс только в этом браузере.', db)}${row('check', 'Notion', notion.at ? `Закрытые в Notion задачи сами поднимают горы. Обновлено в ${notion.at.toLocaleTimeString('ru-RU', { hour: '2-digit', minute: '2-digit' })}.` : esc(notion.err || 'Нет связи.'), notion.at)}${row('smartphone', 'Телефон: шаги и сон', when(last('Телефон')), last('Телефон'))}${row('watch', 'WHOOP', (w => w ? `загружено по ${shortD(w)}` : 'Файл ещё не загружен.')(Object.keys(whoopDays()).sort().at(-1)), Object.keys(S.whoop).length)}</div>
-  <div class="acts" style="justify-content:flex-start">${whoopBtn('Файл WHOOP')}<button class="btn gh" data-a="sync">${icon('refresh-cw', 18)}Обновить Notion</button></div>${/^https:\/\//.test(c.logUrl || '') ? ` <a class="btn gh" href="${esc(c.logUrl)}" target="_blank" rel="noopener">База в Notion</a>` : ''}</section>
-  <section class="card w6"><h2>iPhone и Apple Watch через «Команды»</h2><p class="soft">Настраивается один раз. Команда раз в день кладёт строку в базу «Трекер 2027», приложение её подхватывает.</p><ol><li>В Notion создай внутреннюю интеграцию (notion.so/my-integrations) и дай ей доступ к базе «Трекер 2027». Ключ храни только в самой команде.</li><li>В «Командах» создай команду: «Найти образцы здоровья» за вчера для шагов, сна и дистанции бега.</li><li>Добавь «Получить содержимое URL»: https://api.notion.com/v1/pages, метод POST, заголовки Authorization: Bearer КЛЮЧ и Notion-Version: 2025-09-03, тело JSON ниже.</li><li>Подставь переменные вместо нулей и ДАТА (вид 2027-01-05). В «Автоматизации» поставь запуск каждое утро.</li></ol><pre id="json">${esc(body)}</pre><button class="btn gh" data-a="copy">${icon('copy', 18)}Скопировать</button></section>`;
+  return `<section class="card w6"><h2>Что подключено</h2>${row('check', 'Notion', notion.at ? `Цели, шаги, задачи и здоровье. Обновлено в ${at(notion.at)}` : esc(notion.err || 'Загружаем…'), notion.at)}${row('clipboard-check', 'Google Календарь', cal.list ? `Встречи на сегодня. Обновлено в ${at(cal.at)}` : esc(cal.err || 'Загружаем…'), cal.list)}${row('watch', 'WHOOP', esc(notion.wh || (w ? `Загружено по ${shortD(w)}, хранится в Notion` : 'Приложение WHOOP: More, App Settings, Data Export. Архив придёт на почту, выбери его здесь.')), w)}${row('smartphone', 'Телефон: шаги и сон', last('Телефон') ? `Последняя запись ${shortD(last('Телефон'))}` : 'Не настроен, инструкция рядом', last('Телефон'))}
+  <div class="acts" style="justify-content:flex-start">${whoopBtn('Файл WHOOP')}<button class="btn gh" data-a="sync">${icon('refresh-cw', 18)}Обновить</button></div></section>
+  <section class="card w6"><h2>Таблицы в Notion</h2><div class="acts" style="justify-content:flex-start">${[['Цели 2027', c.goalsUrl], ['Здоровье по дням', c.logUrl], ['Анализы', c.labsUrl]].filter(x => url(x[1])).map(([n, u]) => `<a class="btn gh" ${url(u)}>${n}</a>`).join('')}</div></section>
+  <section class="card"><details id="phone"><summary>iPhone и Apple Watch через «Команды»</summary><p class="soft">Настраивается один раз. Команда раз в день кладёт строку в базу «Трекер 2027», приложение её подхватывает.</p><ol><li>В Notion создай внутреннюю интеграцию (notion.so/my-integrations) и дай ей доступ к базе «Трекер 2027». Ключ храни только в самой команде.</li><li>В «Командах» создай команду: «Найти образцы здоровья» за вчера для шагов, сна и дистанции бега.</li><li>Добавь «Получить содержимое URL»: https://api.notion.com/v1/pages, метод POST, заголовки Authorization: Bearer КЛЮЧ и Notion-Version: 2025-09-03, тело JSON ниже.</li><li>Подставь переменные вместо нулей и ДАТА (вид 2027-01-05). В «Автоматизации» поставь запуск каждое утро.</li></ol><pre id="json">${esc(body)}</pre><button class="btn gh" data-a="copy">${icon('copy', 18)}Скопировать</button></details></section>`;
 };
 
 /* ---------- Здоровье ---------- */
@@ -218,7 +212,7 @@ const AREAS = {
 const HAIR_LABS = ['ferritin', 'iron', 'vitd', 'tsh', 'zinc'];
 let area = 'sleep', span = 90, lflt = 'all', lab1 = null;
 const mval = (k, v) => k === 'pace' ? pace(v) : fmt(v, MX[k][3]);
-const series = (k, n = 3650) => { const T = today(), from = add(T, 1 - n); return [...new Set([...Object.keys(S.days), ...Object.keys(device), ...Object.keys(whoopDays())])].filter(d => d >= from && d <= T).sort().map(d => ({ d, v: num(metrics(d)[k]) })).filter(p => p.v != null); };
+const series = (k, n = 3650) => { const T = today(), from = add(T, 1 - n); return [...new Set([...Object.keys(device), ...Object.keys(whoopDays())])].filter(d => d >= from && d <= T).sort().map(d => ({ d, v: num(metrics(d)[k]) })).filter(p => p.v != null); };
 const signed = (n, k = 1) => (n > 0 ? '+' : n < 0 ? '−' : '') + fmt(Math.abs(n), k);
 const shortD = d => say(d, { day: 'numeric', month: 'short', ...(d.slice(0, 4) !== today().slice(0, 4) ? { year: 'numeric' } : {}) }).replace(/ г\.$/, '').replace('.', '');
 const avg = a => a.reduce((x, p) => x + p.v, 0) / a.length;
@@ -344,7 +338,7 @@ async function importWhoop(files) {
     const D = whoopRows(texts); if (!D || !Object.keys(D).length) throw new Error('format');
     const M = {}; for (const [d, x] of Object.entries(D)) if (d <= today()) (M[d.slice(0, 7)] ||= {})[d.slice(8)] = x; const ks = Object.keys(M).sort(); let i = 0;
     for (const m of ks) { $('#wp') && ($('#wp').textContent = `Сохраняю месяц ${++i} из ${ks.length}`); await save('whoop', m, { d: M[m] }); }
-    prev = null; const n = Object.keys(D).length; modal(`<h2>WHOOP загружен</h2><p style="margin:10px 0 16px">${n} ${plural(n, 'день', 'дня', 'дней')}, последний ${shortD(Object.keys(D).sort().at(-1))}. Сон и пробежки уже подняли гору.</p><button class="btn" data-a="close">Готово</button>`); area = 'sleep';
+    const n = Object.keys(D).length; modal(`<h2>WHOOP загружен</h2><p style="margin:10px 0 16px">${n} ${plural(n, 'день', 'дня', 'дней')}, последний ${shortD(Object.keys(D).sort().at(-1))}. Данные сохраняются и в Notion.</p><button class="btn" data-a="close">Готово</button>`); area = 'sleep'; pushWhoop();
   } catch (e) { console.error(e); modal('<h2>Файл не подошёл</h2><p style="margin:10px 0 16px">Нужен архив из письма WHOOP или файлы physiological_cycles.csv и workouts.csv из него.</p><button class="btn gh" data-a="close">Закрыть</button>'); }
 }
 const whoopBtn = (t, cls = '') => `<label class="btn ${cls}" for="wfile">${icon('watch', 20)}${t}</label><input id="wfile" type="file" accept=".zip,.csv,application/zip,text/csv" multiple class="hide">`;
@@ -361,7 +355,7 @@ function bodyHtml() {
 }
 VIEWS.area = () => {
   const [name, , c, keys, edit] = AREAS[area], have = keys.filter(k => series(k, span).length), none = keys.filter(k => !have.includes(k));
-  return `<button class="btn" data-a="measure" data-id="${area}" style="justify-self:start">${icon('plus', 18)}Записать</button>
+  return `${url(cfg().notion?.logUrl) ? `<a class="btn gh" ${url(cfg().notion.logUrl)} style="justify-self:start">${icon('plus', 18)}Записать в Notion</a>` : ''}
   <div class="chips" role="group" aria-label="Период">${[[30, 'Месяц'], [90, '3 месяца'], [365, 'Год']].map(([n, t]) => `<button data-a="span" data-id="${n}" aria-pressed="${span === n}">${t}</button>`).join('')}</div>
   ${have.map(k => { const s = series(k, span), a = avg(s); return `<section class="card w6"><div class="r2"><h3>${MX[k][0]}${MX[k][1] ? `, ${MX[k][1]}` : ''}</h3><span class="soft">в среднем ${mval(k, a)}</span></div><svg class="ch" data-mx="${k}" role="img" aria-label="${MX[k][0]}: динамика"></svg></section>`; }).join('')}
   ${have.length ? '' : `<section class="card"><p>За этот период записей нет.</p></section>`}
@@ -384,7 +378,7 @@ const why = e => WHY[e?.code] || 'Notion ответил ошибкой.';
 const call = async (tool, input) => { const r = await mcp.callTool(NT, tool, input, { cache: false }); let p = r.payload; if (typeof p === 'string') try { p = JSON.parse(p); } catch {} return p; };
 async function read(data) {
   const out = []; let cursor;
-  for (let i = 0; i < 12; i++) {
+  for (let i = 0; i < 40; i++) {
     const q = { data: { mode: 'rows', limit: 100, ...data, ...(cursor ? { start_cursor: cursor } : {}) } }; let p;
     try { p = await call('notion-query-data-sources', q); } catch (e) { if (!e?.retryable) throw e; await new Promise(r => setTimeout(r, Math.min(e.retryAfterMs || 1500, 20000) + Math.random() * 500)); p = await call('notion-query-data-sources', q); }
     if (!Array.isArray(p?.results)) throw { code: 'shape' };
@@ -395,39 +389,73 @@ async function read(data) {
 const pid = u => (String(u || '').replace(/-/g, '').match(/[0-9a-f]{32}/) || [])[0];
 let busy = false, tried = 0;
 async function pull() {
+  pullCal();
   const c = cfg().notion || {}; if (!mcp || busy || !c.tasks) return; busy = true; tried = Date.now();
   try {
-    if (c.projects) for (const p of await read({ data_source_url: c.projects, filter_properties: ['Project', 'Area', 'Status', 'Next step', 'Deadline'] })) notion.projects[pid(p.url)] = { name: p.Project, area: p.Area, status: p.Status || '', next: p['Next step'] || '', url: p.url };
-    const rows = await read({ data_source_url: c.tasks, filter_properties: ['Task', 'Status', 'Due', 'Project'], filter: { type: 'group', operator: 'and', filters: [{ type: 'property', property: 'Status', propertyType: 'status', operator: 'status_is_not', value: { type: 'is_option', value: 'Done' } }] } });
-    notion.tasks = rows.filter(r => pid(r.url)).map(r => { return { id: pid(r.url), url: r.url, name: r.Task || 'Без названия', due: (r['date:Due:start'] || '').slice(0, 10) || null, s: sphereOf(r), }; }).sort((a, b) => (a.due || '9') < (b.due || '9') ? -1 : 1);
-    await credit(c.tasks); if (c.log) await pullLog(c.log);
+    if (c.projects) for (const p of await read({ data_source_url: c.projects, filter_properties: ['Project', 'Area', 'Status'] })) notion.projects[pid(p.url)] = { area: p.Area };
+    const rows = (await read({ data_source_url: c.tasks, filter_properties: ['Task', 'Status', 'Due', 'Project'] })).filter(r => pid(r.url));
+    notion.tasks = rows.filter(r => r.Status !== 'Done').map(r => ({ id: pid(r.url), url: r.url, name: r.Task || 'Без названия', due: (r['date:Due:start'] || '').slice(0, 10) || null, s: sphereOf(r) })).sort((a, b) => (a.due || '9') < (b.due || '9') ? -1 : 1);
+    if (c.goals) await pullGoals(c.goals, rows.filter(r => r.Status === 'Done'));
+    if (c.log) await pullLog(c.log);
     notion.at = new Date(); notion.err = '';
   } catch (e) { console.error(e); notion.err = why(e); if (/^(needs_reauth|server_not_connected|blocked_by_policy|approval_required|not_in_manifest)$/.test(e?.code)) { notion.tasks = null; notion.at = null; } }
-  busy = false; changed(); if (notion.at) { pushDays(); syncLabs(); }
-}
-// Задачи, закрытые в Notion, засчитываются сами. Всё, что закрыто до первого запуска, остаётся в прошлом (config/seen).
-async function credit(src) {
-  if (!canSave) return;
-  const rows = (await read({ data_source_url: src, filter_properties: ['Task', 'Project'], filter: { type: 'group', operator: 'and', filters: [{ type: 'property', property: 'Status', propertyType: 'status', operator: 'status_is', value: { type: 'is_option', value: 'Done' } }] } })).filter(r => pid(r.url));
-  if (!S.config.seen) return save('config', 'seen', { ids: rows.map(r => pid(r.url)) }, true);
-  const old = new Set([...S.config.seen.ids, ...derive().credited]), fresh = rows.filter(r => !old.has(pid(r.url))); if (!fresh.length) return;
-  await save('days', today(), { tasks: Object.fromEntries(fresh.map(r => [pid(r.url), { t: r.Task || '', s: sphereOf(r), x: TASK }])) });
-  toast(`Из Notion ${plural(fresh.length, 'засчитана', 'засчитано', 'засчитано')} ${fresh.length} ${plural(fresh.length, 'задача', 'задачи', 'задач')}`);
+  busy = false; changed(); if (notion.at) { pushWhoop(); syncLabs(); }
 }
 const sphereOf = r => cfg().areaMap?.[notion.projects[pid(JSON.stringify(r.Project ?? ''))]?.area] || cfg().spheres[0]?.id;
-const FIELDS = { sleep: 'Сон ч', steps: 'Шаги', km: 'Бег км', pace: 'Темп мин/км', kg: 'Вес кг', energy: 'Энергия' }; let logRows = {};
+// Цели и шаги. Закрытые задачи поднимают гору сами; закрытое до первого запуска (config/seen) не считаем.
+async function pullGoals(src, closed) {
+  const names = Object.fromEntries(cfg().spheres.map(s => [s.name.toLowerCase(), s.id])), rows = [], done = {};
+  for (const r of await read({ data_source_url: src })) {
+    const s = names[String(r['Сфера'] || '').toLowerCase()], n = String(r['Название'] || '').trim(); if (!s || !n || !r['Тип']) continue;
+    const g = { id: pid(r.url), u: r.url, n, k: r['Тип'], s, q: +String(r['Квартал'] || '').slice(1) || 1, ok: r['Готово'] === '__YES__' || r['Готово'] === true, a: num(r['Старт']), v: num(r['Сейчас']), b: num(r['Хочу']), e: r['Единица'] || '', auto: r['Считается само'] || '', w: num(r['Вес']) };
+    // Первое значение «Сейчас» становится точкой старта
+    if (g.k === 'Цель' && !g.auto && g.v != null && g.a == null && canSave) { g.a = g.v; await call('notion-update-page', { page_id: g.id, command: 'update_properties', properties: { 'Старт': g.v } }).catch(e => console.error(e)); }
+    rows.push(g);
+  }
+  if (!canSave) return;
+  if (!S.config.seen) await save('config', 'seen', { ids: closed.map(r => pid(r.url)) }, true);
+  const seen = new Set(S.config.seen?.ids || closed.map(r => pid(r.url))); for (const r of closed) if (!seen.has(pid(r.url))) { const s = sphereOf(r); done[s] = (done[s] || 0) + 1; }
+  rows.sort((x, y) => x.id < y.id ? -1 : 1); const copy = { rows, done }; if (JSON.stringify(copy) !== JSON.stringify(S.config.goals)) { await save('config', 'goals', copy, true); S.config.goals = copy; }
+}
+// Встречи на сегодня. Отклонённые, отсутствие и события на весь день не показываем
+const dayAt = s => { const d = dt(s); d.setHours(0, 0, 0, 0); return d; };
+const cal = { list: null, at: null, err: '' };
+async function pullCal() {
+  if (!mcp) return;
+  try {
+    const T = today(), r = await mcp.callTool('Google Calendar', 'list_events', { startTime: `${T}T00:00:00`, endTime: `${add(T, 1)}T00:00:00`, orderBy: 'startTime', pageSize: 50 }, { cache: false }); let p = r.payload; if (typeof p === 'string') p = JSON.parse(p);
+    if (!p || typeof p !== 'object') throw { code: 'shape' };
+    cal.off = (p.events || []).some(e => e.eventType === 'OUT_OF_OFFICE' && new Date(e.start?.dateTime) <= dayAt(T) && new Date(e.end?.dateTime) >= dayAt(add(T, 1)));
+    cal.list = (p.events || []).filter(e => e.start?.dateTime && e.end?.dateTime && !/OUT_OF_OFFICE|WORKING_LOCATION/.test(e.eventType) && e.status !== 'cancelled' && !(e.attendees || []).some(x => x.self && x.responseStatus === 'declined')).map(e => ({ name: e.summary || 'Без названия', start: new Date(e.start.dateTime), end: +new Date(e.end.dateTime), url: e.htmlLink })); cal.at = new Date(); cal.err = '';
+  } catch (e) { console.error(e); cal.list = null; cal.err = ({ server_not_connected: 'Не подключён в Claude: настройки, раздел коннекторов.', needs_reauth: 'Просит войти заново в настройках Claude.', approval_required: 'Нужно разрешить странице доступ к календарю.' })[e?.code] || 'Календарь сейчас не отвечает.'; }
+  changed();
+}
+const FIELDS = { sleep: 'Сон ч', steps: 'Шаги', km: 'Бег км', pace: 'Темп мин/км', kg: 'Вес кг', energy: 'Энергия', rec: 'Восстановление %', rhr: 'Пульс покоя', hrv: 'Вариабельность мс', strain: 'Нагрузка', sperf: 'Качество сна %', deep: 'Глубокий сон ч', rem: 'Быстрый сон ч', train: 'Тренировки мин', waist: 'Талия см', hips: 'Бёдра см', fat: 'Жир %', hairlen: 'Длина волос см', hairloss: 'Выпадение 1–5', hairq: 'Состояние волос 1–5' };
 async function pullLog(src) {
-  const dev = {}, own = {}, last = {};
+  const dev = {}, have = new Set(), last = {};
   for (const r of await read({ data_source_url: src, sort: [{ property: 'Дата', direction: 'descending' }] })) {
     const d = (r['date:Дата:start'] || '').slice(0, 10), s = r['Источник']; if (!d) continue;
-    if (s === 'Приложение') { own[d] ||= pid(r.url); continue; }
+    if (s === 'Приложение') continue; if (s === 'WHOOP') have.add(d);
     if (!last[s] || d > last[s]) last[s] = d; const o = dev[d] ||= {};
     for (const [k, f] of Object.entries(FIELDS)) { const v = num(r[f]); if (v) o[k] = o[k] == null ? v : k === 'pace' ? Math.min(o[k], v) : Math.max(o[k], v); }
   }
-  device = dev; logRows = own; notion.last = last;
+  device = dev; notion.have = have; notion.last = last;
 }
-// Итог дня уходит в Notion одной строкой. Подпись в n хранит, что уже отправлено.
-const summary = d => { const m = metrics(d), names = list('quests').filter(q => isDone(q, d)).map(q => q.name); const p = { 'XP': D.day[d] || 0, 'Квесты': names.join(', '), 'Заметка': S.days[d]?.note || '' }; for (const [k, f] of Object.entries(FIELDS)) p[f] = num(m[k]); return p; };
+// Дни WHOOP переносим в Notion по одному разу. Последний день может быть неполным, он уйдёт со следующим файлом
+let whBusy = false;
+async function pushWhoop() {
+  const src = cfg().notion?.log; if (!mcp || !src || !notion.have || whBusy || !canSave) return;
+  const W = whoopDays(), days = Object.keys(W).sort().slice(0, -1).filter(d => !notion.have.has(d)); if (!days.length) return; whBusy = true;
+  try {
+    for (let i = 0; i < days.length; i += 50) {
+      notion.wh = `Переношу в Notion: ${i} из ${days.length}. Не закрывай страницу.`; changed(); const part = days.slice(i, i + 50);
+      await call('notion-create-pages', { allow_async: false, parent: { type: 'data_source_id', data_source_id: src.replace('collection://', '') }, pages: part.map(d => ({ properties: { 'Запись': `WHOOP, ${say(d, { day: 'numeric', month: 'long', year: 'numeric' })}`, 'Источник': 'WHOOP', 'date:Дата:start': d, 'date:Дата:is_datetime': 0, ...Object.fromEntries(Object.entries(FIELDS).filter(([k]) => num(W[d][k]) != null).map(([k, f]) => [f, Math.round(W[d][k] * 100) / 100])) } })) });
+      part.forEach(d => notion.have.add(d));
+    }
+    notion.wh = '';
+  } catch (e) { console.error(e); notion.wh = 'Не всё перенеслось в Notion, продолжу при следующем открытии.'; notion.have = null; }
+  whBusy = false; changed();
+}
 const sig = o => { let h = 7; for (const c of JSON.stringify(o)) h = (h * 31 + c.charCodeAt(0)) | 0; return String(h); };
 
 /* Анализы: одна строка Notion = один показатель. В документе n[показатель] = { p: страница, h: подпись последней сверки }.
@@ -479,28 +507,13 @@ async function syncLabs() {
   } catch (e) { console.error(e); notion.labErr = 'Анализы не сверились с Notion. ' + why(e); }
   labBusy = false; changed(); if (labAgain) { labAgain = false; setTimeout(syncLabs, 1500); }
 }
-let pushT, pushing = false;
-const later = () => { clearTimeout(pushT); pushT = setTimeout(pushDays, 9000); };
-async function pushDays() {
-  const src = cfg().notion?.log; if (!mcp || !src || pushing || !notion.at || !canSave) return; pushing = true;
-  try {
-    for (const d of Object.keys(S.days).filter(d => d <= today() && d >= add(today(), -14)).sort()) {
-      const p = summary(d), h = sig(p); if (S.days[d].n === h || (!p.XP && !p['Заметка'] && !logRows[d])) continue;
-      if (logRows[d]) await call('notion-update-page', { page_id: logRows[d], command: 'update_properties', properties: p });
-      else { const r = await call('notion-create-pages', { allow_async: false, parent: { type: 'data_source_id', data_source_id: src.replace('collection://', '') }, pages: [{ properties: { ...Object.fromEntries(Object.entries(p).filter(([, v]) => v != null && v !== '')), 'Запись': say(d, { day: 'numeric', month: 'long', year: 'numeric' }), 'Источник': 'Приложение', 'date:Дата:start': d, 'date:Дата:is_datetime': 0 } }] }); const id = pid(JSON.stringify(r?.pages?.[0]?.url || r?.pages?.[0]?.id || '')); if (id) logRows[d] = id; }
-      await save('days', d, { n: h });
-    }
-  } catch (e) { console.error(e); notion.err = 'Итог дня не дошёл до Notion. ' + why(e); notion.at && changed(); }
-  pushing = false;
-}
 async function startNotion() { claude.use('sample').then(async x => { if (x && (await x.limits()).images) { sampler = x; changed(); } }).catch(() => {}); mcp = await claude.use('mcp').catch(() => null); if (!mcp) { notion.err = 'Notion недоступен в этом окне.'; changed(); return; } pull(); }
-document.addEventListener('visibilitychange', () => { if (document.hidden) return; if (seenToday !== today()) { if (cur === seenToday) cur = today(); seenToday = today(); changed(); } if (Date.now() - tried > 3e5) pull(); });
+document.addEventListener('visibilitychange', () => { if (document.hidden) return; if (seenToday !== today()) { seenToday = today(); changed(); } if (Date.now() - tried > 3e5) pull(); });
 
 /* ---------- Окна ---------- */
 const dlg = $('#dlg'); let onSave = null, onDel = null;
 function modal(h) { dlg.innerHTML = h; if (!dlg.open) dlg.showModal(); }
 const opts = (a, v) => a.map(([k, n]) => `<option value="${esc(k)}" ${String(k) === String(v) ? 'selected' : ''}>${esc(n)}</option>`).join('');
-const sphOpts = v => opts(cfg().spheres.map(s => [s.id, s.name]), v);
 function form(title, fields, save, del) {
   onSave = save; onDel = del;
   modal(`<h2>${esc(title)}</h2><form id="f">${fields.map(([k, l, v, t]) => `<label for="f-${k}">${esc(l)}${Array.isArray(t) ? `<select id="f-${k}" name="${k}">${opts(t, v)}</select>` : `<input id="f-${k}" name="${k}" value="${esc(v ?? '')}" ${t === 'num' ? 'inputmode="decimal"' : t === 'date' ? 'type="date"' : 'required maxlength="200"'} autocomplete="off">`}</label>`).join('')}<div class="acts"><button class="btn">Сохранить</button><button type="button" class="btn gh" data-a="close">Отмена</button>${del ? '<button type="button" class="btn gh" data-a="del" style="color:var(--bad)">Удалить</button>' : ''}</div></form>`);
@@ -508,44 +521,17 @@ function form(title, fields, save, del) {
 dlg.addEventListener('submit', async e => { e.preventDefault(); const v = Object.fromEntries(new FormData(e.target)); if (onSave) { try { if (await onSave(v) !== false) dlg.close(); } catch {} } });
 dlg.addEventListener('close', () => changed());
 dlg.addEventListener('click', e => { if (e.target === dlg) dlg.close(); });
-const sphChoices = () => cfg().spheres.map(s => [s.id, s.name]);
 
 /* ---------- Действия ---------- */
 const A = {
   tab(id) { if (dlg.open) dlg.close(); if (id === 'labs') lab1 = null; tab = id; render(); scrollTo(0, 0); },
   back() { if (lab1) return A.labBack(); if (/area|labs/.test(tab) && bodyId()) return A.sphere(bodyId()); A.tab('home'); },
-  menu() { modal(`<h2>Меню</h2><div class="menu">${[['week', 'square-dot', 'Как прошла неделя'], ['tab', 'flask', 'Анализы', 'labs'], ['tab', 'watch', 'WHOOP, телефон, Notion', 'links'], ['habits', 'check', 'Что входит в неделю']].map(([a, i, n, d]) => `<button data-a="${a}" ${d ? `data-id="${d}"` : ''}><span style="color:var(--c1)">${icon(i, 24)}</span>${n}</button>`).join('')}</div><button class="btn gh" data-a="close">Закрыть</button>`); },
-  week() {
-    const w = ratedWeek(), end = add(w, 6), r = S.days[w]?.w || {};
-    modal(`<h2>Как прошла неделя?</h2><p class="soft" style="margin-top:4px">${say(w, { day: 'numeric', month: 'long' })} – ${say(end, { day: 'numeric', month: 'long' })}</p>${cfg().spheres.filter(s => weekXp(s.id)).map(s => `<div class="wq" style="--k:${col(s.id)}"><b>${esc(s.name)}</b><p class="soft">${quests().filter(q => q.sphere === s.id).map(q => esc(q.name)).join(', ')}</p><div role="group" aria-label="${esc(s.name)}">${MARKS.map(([n], i) => `<button data-a="mark" data-id="${esc(s.id)}" data-s="${i}" aria-pressed="${r[s.id]?.k === i}">${n}</button>`).join('')}</div></div>`).join('')}<button class="btn" data-a="close" style="width:100%">Готово</button>`);
-  },
-  mark(id, k) {
-    const w = ratedWeek(), on = S.days[w]?.w?.[id]?.k === +k; dlg.querySelectorAll(`[data-a=mark][data-id="${CSS.escape(id)}"]`).forEach(b => b.setAttribute('aria-pressed', !on && b.dataset.s === k)); navigator.vibrate?.(12);
-    return save('days', w, { w: { [id]: { k: on ? -1 : +k, x: weekXp(id) } } }).then(later);
-  },
   area(id) { area = id; A.tab('area'); }, span(n) { span = +n; render(); }, lflt(k) { lflt = k; render(); }, lab(id) { tab = 'labs'; lab1 = id; render(); scrollTo(0, 0); }, labBack() { lab1 = null; render(); scrollTo(0, 0); },
   labNew(id) { labForm(id && S.labs[id], id && S.labs[id] ? id : undefined); },
   editMarker(id) { const m = markers().find(x => x.id === id) || {}; form(id ? 'Изменить показатель' : 'Свой показатель', [['name', 'Название', m.name], ['u', 'Единица', m.u, 'num'], ['g', 'Группа', m.g || 'Другое', [...new Set([...MARKERS.map(x => x[3]), 'Гормоны', 'Биохимия', 'Другое'])].map(x => [x, x])]], v => save('markers', id || 'm' + newId(), v)); },
-  measure(id) { const ks = AREAS[id][4], m = S.days[cur]?.m || {}; form(AREAS[id][0] + ': запись', [['d', 'Дата', cur, 'date'], ...ks.map(k => [k, MX[k][0] + (MX[k][1] ? `, ${MX[k][1]}` : ''), m[k] == null ? '' : k === 'pace' ? pace(m[k]) : m[k], 'num'])], v => { if (!v.d || v.d > today()) { toast('Проверь дату.'); return false; } const o = {}; for (const k of ks) if (v[k].trim()) { const n = k === 'pace' ? unpace(v[k]) : num(v[k]); if (n == null || n < 0 || (/hairloss|hairq|energy/.test(k) && (n < 1 || n > 5))) { dlg.querySelector(`#f-${k}`).focus(); return false; } o[k] = n; } else if (v.d === cur && m[k] != null) o[k] = null; if (!Object.keys(o).length) return false; area = id; return save('days', v.d, { m: o }).then(() => { later(); toast('Записано'); }); }); },
-  habits() { modal(`<h2>Что входит в неделю</h2><p class="soft" style="margin-top:4px">Отмечать по одной не нужно, это подсказка для оценки недели.</p><div style="margin:10px 0 16px">${quests().map(q => `<div class="row" style="--k:${col(q.sphere)}"><button class="hit" data-a="editQuest" data-id="${esc(q.id)}">${icon(q.icon, 22)}<span>${esc(q.name)}<br><small class="soft">${q.per >= 7 ? 'каждый день' : `${q.per} ${plural(q.per, 'раз', 'раза', 'раз')} в неделю`}</small></span></button></div>`).join('')}</div><div class="acts"><button class="btn" data-a="editQuest">Добавить</button><button class="btn gh" data-a="close">Закрыть</button></div>`); },
   sphere(id) { sid = id; A.tab('sphere'); }, close: () => dlg.close(), sync: () => { notion.err = ''; if (!mcp) return toast('Notion доступен, когда страница открыта в Claude.'); toast('Обновляем из Notion'); pull(); },
   async del() { const b = dlg.querySelector('[data-a=del]'); if (!b.dataset.sure) { b.dataset.sure = 1; b.textContent = 'Точно удалить?'; return; } try { await onDel(); dlg.close(); } catch {} },
   async seed() { for (const c of COLS) for (const [id, v] of Object.entries(DEFAULTS[c] || {})) await save(c, id, v, true).catch(() => {}); },
-  editQuest(id) {
-    const q = S.quests[id] || { xp: 25, per: 7, icon: 'target', sphere: cfg().spheres[0].id };
-    form(id ? 'Изменить' : 'Новое в неделю', [['name', 'Название', q.name], ['sphere', 'Сфера', q.sphere, sphChoices()], ['per', 'Как часто', q.per, [[7, 'Каждый день'], ...[1, 2, 3, 4, 5, 6].map(n => [n, `${n} ${plural(n, 'раз', 'раза', 'раз')} в неделю`])]]],
-      v => save('quests', id || newId(), { ...(id ? {} : { xp: q.xp, icon: q.icon, o: 50 }), ...v, per: +v.per }), id && (() => save('quests', id, { off: true })));
-  },
-  editGoal(id, sp) {
-    const g = S.goals[id] || { xp: 1000, start: 0, value: 0, target: 10, sphere: sp || cfg().spheres[0].id }, r = v => v == null ? '' : g.pace ? pace(v) : v, u = v => g.pace ? unpace(v) : num(v);
-    form(id ? 'Изменить цель' : 'Новая цель', [['name', 'Цель', g.name], ['sphere', 'Сфера', g.sphere, sphChoices()], ['start', 'Было на старте', r(g.start), 'num'], ['value', 'Сейчас', r(g.value), 'num'], ['target', 'Хочу', r(g.target), 'num'], ['unit', 'Единица, например €', g.unit, 'num']],
-      v => { if (u(v.target) == null) { toast('Впиши, к какому числу идёшь.'); return false; } return save('goals', id || newId(), { ...v, start: u(v.start), value: u(v.value), target: u(v.target), xp: g.xp || 1000 }); }, id && (() => drop('goals', id)));
-  },
-  rate(id, n) { const g = S.goals[id]; dlg.close(); return save('goals', id, { value: +n, ...(g.start == null ? { start: +n } : {}), hist: { [today()]: +n } }).then(() => toast('Оценка записана')); },
-  bump(id) { const g = S.goals[id]; if (g.rate) return modal(`<h2>${esc(g.name)}</h2><p class="soft" style="margin-top:6px">${g.start == null ? 'Первая оценка станет точкой старта.' : `На старте было ${fmt(g.start)}, цель ${fmt(g.target)}.`}</p><div class="rate" style="--k:${col(g.sphere)}">${Array.from({ length: 10 }, (_, i) => `<button data-a="rate" data-id="${esc(id)}" data-s="${i + 1}" aria-pressed="${g.value === i + 1}">${i + 1}</button>`).join('')}</div><div class="acts"><button class="btn gh" data-a="editGoal" data-id="${esc(id)}">Изменить цель</button><button class="btn gh" data-a="close">Закрыть</button></div>`); form(g.name, [['value', g.pace ? 'Сейчас, например 5:45' : 'Сейчас', g.value == null ? '' : g.pace ? pace(g.value) : g.value, 'num']], v => { const n = g.pace ? unpace(v.value) : num(v.value); if (n == null) { toast('Нужно число.'); return false; } return save('goals', id, { value: n, ...(g.start == null ? { start: n } : {}), hist: { [today()]: n } }); }); dlg.querySelector('.acts').insertAdjacentHTML('beforeend', `<button type="button" class="btn gh" data-a="editGoal" data-id="${esc(id)}">Изменить цель</button>`); },
-  step(id, s) { const x = S.bosses[id].steps[s]; save('bosses', id, { steps: { [s]: { done: x.done ? '' : today() } } }).then(() => { if (!x.done) { toast('Большой шаг сделан'); party(); } }, () => {}); },
-  editStep(id, s, w) { const x = s ? S.bosses[id].steps[s] : { xp: 200, sphere: w || cfg().spheres[0].id }, q = id.replace('q', ''); form(s ? 'Изменить шаг' : 'Новый шаг', [['t', 'Что должно случиться', x.t], ...(s ? [] : [['q', 'Квартал', q, [1, 2, 3, 4].map(n => [n, `${n}-й квартал`])]])], v => save('bosses', s ? id : (list('bosses').find(b => b.q === +v.q) || { id }).id, { steps: { [s || newId()]: { t: v.t, sphere: x.sphere, xp: x.xp || 200, ...(s ? {} : { o: 50 }) } } }), s && (() => save('bosses', id, { steps: { [s]: { gone: true } } }))); },
-  editSphere(id) { const s = sphere(id); form('Сфера', [['name', 'Название', s.name], ['goal', 'Куда растёт', s.goal]], v => save('config', 'main', { spheres: cfg().spheres.map(x => x.id === id ? { ...x, ...v } : x) })); },
   copy() { navigator.clipboard.writeText($('#json').textContent).then(() => toast('Скопировано'), () => toast('Выдели текст и скопируй вручную')); },
 };
 document.addEventListener('click', e => { const b = e.target.closest('[data-a]'); if (b) Promise.resolve(A[b.dataset.a]?.(b.dataset.id, b.dataset.s, b.dataset.w)).catch(() => {}); });
