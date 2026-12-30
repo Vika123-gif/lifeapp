@@ -78,3 +78,4 @@ h2+.goal,.card>.row:last-child{border:0}h2+.acts{margin-top:12px}
 @media(prefers-reduced-motion:reduce){*{animation:none!important;transition:none!important}}
 .way{display:grid;gap:6px;width:100%;text-align:left;padding:14px 0;border-top:1px solid var(--line);border-radius:0}.ways h2+.way{border:0}.way .r{display:flex;justify-content:space-between;gap:12px}.way b{font-size:17px}.way .soft{line-height:1.35;overflow-wrap:anywhere}.way small{font-size:14px}.way .up{color:color-mix(in srgb,var(--k) 70%,#fff)}
 @media(min-width:861px){.ways{display:grid;grid-template-columns:repeat(3,1fr);gap:0 28px}.ways h2{grid-column:1/-1}.ways .way{border:0;align-content:start}}
+.doc{display:flex;align-items:center;justify-content:space-between;gap:12px;text-decoration:none}.doc>span{display:grid;gap:4px}.doc b{font-size:17px}
