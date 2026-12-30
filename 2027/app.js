@@ -180,7 +180,8 @@ const VIEWS = {};
 const pace = v => { const s = Math.round(v * 60); return `${Math.floor(s / 60)}:${String(s % 60).padStart(2, '0')}`; };
 
 const url = u => /^https:\/\//.test(u || '') ? `href="${esc(u)}" target="_blank" rel="noopener"` : '';
-const goalVal = (g, v) => (/мин\/км/.test(g.e || '') ? pace(v) : fmt(v)) + (g.e ? ' ' + g.e : '');
+const CEFR = ['', 'A1', 'A2', 'B1', 'B2.1', 'B2.2', 'C1', 'C2']; // уровень языка хранится в Notion числом 1–7
+const goalVal = (g, v) => g.e === 'CEFR' ? CEFR[clamp(Math.round(v), 1, 7)] : (/мин\/км/.test(g.e || '') ? pace(v) : fmt(v)) + (g.e ? ' ' + g.e : '');
 const goalHtml = g => { const p = goalPart(g); return `<a class="goal" ${url(g.u)}><b>${esc(g.n)}</b><span class="track" role="img" aria-label="${Math.round(p * 100)} процентов"><i style="width:${p * 100}%"></i></span><span class="r"><span>${g.v != null ? `Сейчас ${esc(goalVal(g, g.v))}` : /анализ/i.test(g.auto || '') ? 'Появится после анализов' : g.auto ? 'Появится после пробежек' : g.b == null ? 'Впиши в Notion, сколько есть и сколько хочешь' : 'Впиши «Сейчас» в Notion'}</span>${g.b == null ? '' : `<span class="soft">цель ${esc(goalVal(g, g.b))}</span>`}</span></a>`; };
 const stepRow = x => `<a class="row ${x.ok ? 'done' : ''}" ${url(x.u)}><i class="box">${x.ok ? icon('check', 16) : ''}</i><span>${esc(x.n)}</span></a>`;
 const taskRow = t => `<a class="row" ${url(t.url)}><span>${esc(t.name)}</span>${t.due ? `<small class="${t.due < today() ? 'late' : 'soft'}">${shortD(t.due)}</small>` : ''}</a>`;
