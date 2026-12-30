@@ -79,10 +79,10 @@ const goalPart = g => g.v == null || g.b == null ? 0 : g.v === g.b ? 1 : g.a == 
 // Вершину открывают выполненные цели, а если целей нет, то все шаги
 function place(id, xp) {
   const gs = goalsOf(id), st = stepsOf(id), rest = gs.length ? gs.filter(g => goalPart(g) < 1).length : st.filter(x => !x.ok).length;
-  if (!rest && (gs.length || st.length)) return { l: 10, p: 1, f: 1 };
-  const top = gs.reduce((n, g) => n + (g.w || 1000), 0) + st.reduce((n, x) => n + (x.w || 200), 0) + 600, raw = 9 * Math.sqrt(xp / top);
-  if (raw >= 8.7) return { l: 9, p: .965, f: 1, gate: rest, what: gs.length ? 'g' : 's' };
-  const l = 1 + Math.floor(raw); return { l, p: raw / 9, f: raw - l + 1 };
+  if (!rest && (gs.length || st.length)) return { l: 10, p: 1, f: 1, pct: 100 };
+  const top = gs.reduce((n, g) => n + (g.w || 1000), 0) + st.reduce((n, x) => n + (x.w || 200), 0) + 600, pct = Math.min(99, Math.round(xp / top * 1000) / 10), raw = 9 * Math.sqrt(xp / top);
+  if (raw >= 8.7) return { l: 9, p: .965, f: 1, pct, gate: rest, what: gs.length ? 'g' : 's' };
+  const l = 1 + Math.floor(raw); return { l, p: raw / 9, f: raw - l + 1, pct };
 }
 const cfg = () => S.config.main || { spheres: [], notion: {}, areaMap: {} };
 const sphere = id => cfg().spheres.find(s => s.id === id) || { id, name: 'Без сферы', c: 1 };
@@ -112,12 +112,26 @@ function party() {
   if (calm.matches) return;
   for (let i = 0; i < 46; i++) { const e = document.createElement('i'); e.className = 'cf'; e.style.cssText = `left:${Math.random() * 100}vw;background:var(--c${i % 6 + 1});animation-delay:${Math.random() * .5}s;--dx:${Math.random() * 200 - 100}px;--r:${Math.random() * 1400}deg`; ($('#dlg').open ? $('#dlg') : document.body).append(e); setTimeout(() => e.remove(), 3000); }
 }
+// Движение по горам: в config/path лежат проценты на каждый день, когда что-то изменилось
+let tracked = '';
+function track() {
+  const now = Object.fromEntries(Object.entries(D.at).map(([k, x]) => [k, x.pct])), key = JSON.stringify(now), d = S.config.path?.d || {}, last = Object.keys(d).sort().at(-1);
+  if (key === tracked) return; tracked = key; if (last && Object.keys(now).every(k => d[last][k] === now[k])) return;
+  save('config', 'path', { d: { [today()]: now } }).catch(() => {});
+}
+function moved(id) {
+  const d = S.config.path?.d || {}, ds = Object.keys(d).filter(x => d[x][id] != null).sort(), T = today(), pct = D.at[id].pct; if (pct >= 100) return ['вершина взята', 1]; if (!ds.length) return ['', 0];
+  const up = ds.filter((x, i) => i && d[x][id] > d[ds[i - 1]][id]).at(-1), base = d[ds.filter(x => x <= add(T, -30)).at(-1) || ds[0]][id], plus = Math.round(pct - base), n = Math.round((dt(T) - dt(up || ds[0])) / 864e5);
+  if (plus > 0) return [`+${plus}% за месяц`, 1]; if (up && n < 8) return ['был шаг на этой неделе', 1]; if (n < 8) return ['начало пути', 0];
+  return [`без движения ${n < 60 ? `${n} ${plural(n, 'день', 'дня', 'дней')}` : `${Math.floor(n / 30)} мес.`}`, 0];
+}
 // Уровень растёт в Notion, пока страница закрыта, поэтому последний показанный уровень хранится в базе (config/levels)
 let waitLv;
 function celebrate() {
   if (!canSave || !notion.at || (cfg().notion.labs && !notion.labAt && !notion.labErr)) return;
   // Только что сверенные анализы доходят до базы чуть позже
   if (notion.labAt && Date.now() - notion.labAt < 1500) { clearTimeout(waitLv); waitLv = setTimeout(changed, 1600); return; }
+  track();
   const old = S.config.levels?.lv, lv = Object.fromEntries(Object.entries(D.lv).map(([k, l]) => [k, Math.max(l, old?.[k] || 0)])), now = JSON.stringify(lv); if (now === shown) return; shown = now; if (JSON.stringify(old) === now) return;
   save('config', 'levels', { lv }, true).catch(() => {}); if (!old) return;
   const up = cfg().spheres.filter(s => D.lv[s.id] > (old[s.id] || 1)); if (!up.length) return;
@@ -167,7 +181,7 @@ const pace = v => { const s = Math.round(v * 60); return `${Math.floor(s / 60)}:
 
 const url = u => /^https:\/\//.test(u || '') ? `href="${esc(u)}" target="_blank" rel="noopener"` : '';
 const goalVal = (g, v) => (/мин\/км/.test(g.e || '') ? pace(v) : fmt(v)) + (g.e ? ' ' + g.e : '');
-const goalHtml = g => { const p = goalPart(g); return `<a class="goal" ${url(g.u)}><b>${esc(g.n)}</b><span class="track" role="img" aria-label="${Math.round(p * 100)} процентов"><i style="width:${p * 100}%"></i></span><span class="r"><span>${g.v != null ? `Сейчас ${esc(goalVal(g, g.v))}` : /анализ/i.test(g.auto || '') ? 'Появится после анализов' : g.auto ? 'Появится после пробежек' : 'Впиши «Сейчас» в Notion'}</span>${g.b == null ? '' : `<span class="soft">цель ${esc(goalVal(g, g.b))}</span>`}</span></a>`; };
+const goalHtml = g => { const p = goalPart(g); return `<a class="goal" ${url(g.u)}><b>${esc(g.n)}</b><span class="track" role="img" aria-label="${Math.round(p * 100)} процентов"><i style="width:${p * 100}%"></i></span><span class="r"><span>${g.v != null ? `Сейчас ${esc(goalVal(g, g.v))}` : /анализ/i.test(g.auto || '') ? 'Появится после анализов' : g.auto ? 'Появится после пробежек' : g.b == null ? 'Впиши в Notion, сколько есть и сколько хочешь' : 'Впиши «Сейчас» в Notion'}</span>${g.b == null ? '' : `<span class="soft">цель ${esc(goalVal(g, g.b))}</span>`}</span></a>`; };
 const stepRow = x => `<a class="row ${x.ok ? 'done' : ''}" ${url(x.u)}><i class="box">${x.ok ? icon('check', 16) : ''}</i><span>${esc(x.n)}</span></a>`;
 const taskRow = t => `<a class="row" ${url(t.url)}><span>${esc(t.name)}</span>${t.due ? `<small class="${t.due < today() ? 'late' : 'soft'}">${shortD(t.due)}</small>` : ''}</a>`;
 
@@ -176,7 +190,8 @@ VIEWS.home = () => {
   const st = cfg().spheres.flatMap(s => stepsOf(s.id)).filter(x => !x.ok && x.q <= Q).sort((x, y) => x.q - y.q)[0];
   const d = [T, add(T, -1)].find(d => ['rec', 'sleep', 'strain'].some(k => metrics(d)[k] != null)), m = d ? metrics(d) : {}, now = [['Восстановление', m.rec, '%', 3], ['Сон', m.sleep, ' ч', 6], ['Нагрузка', m.strain, '', 1]].filter(x => x[1] != null);
   const box = ([a, b, c, u, s]) => `<a class="one" ${url(u)} style="--k:${col(s)}"><span class="soft">${a}</span><b>${esc(b)}</b><span class="soft">${esc(c)}</span></a>`;
-  return `${now.length ? `<div class="now card">${now.map(([n, v, u, c]) => `<div><b style="color:color-mix(in srgb,var(--c${c}) 75%,#fff)">${fmt(v)}${u}</b><small>${n}</small></div>`).join('')}</div>` : ''}<div class="ones">${st ? box(['Большой шаг квартала', st.n, sphere(st.s).name, st.u, st.s]) : ''}${cal.list ? `<section class="one" style="--k:var(--sand)"><span class="soft">Встречи сегодня</span>${cal.off ? '<b>Отпуск, встречи скрыты</b>' : ev.length ? ev.slice(0, 4).map(e => `<a class="ev" ${url(e.url)}><b>${hm(e.start)}</b><span>${esc(e.name)}</span></a>`).join('') : '<b>Свободно</b>'}</section>` : ''}</div>${notion.err ? `<p class="soft">${esc(notion.err)}</p>` : ''}`;
+  const ways = `<section class="card ways"><h2>Мои цели на 2027</h2>${cfg().spheres.map(s => { const p = D.at[s.id].pct, [t, on] = moved(s.id); return `<button class="way" data-a="sphere" data-id="${esc(s.id)}" style="--k:${col(s.id)}"><span class="r"><b>${esc(s.name)}</b><b>${p > 0 && p < 1 ? 1 : Math.floor(p)}%</b></span><span class="soft">${esc(peakOf(s.id).n)}</span><span class="track"><i style="width:${p}%"></i></span>${t ? `<small class="${on ? 'up' : 'soft'}">${t}</small>` : ''}</button>`; }).join('')}</section>`;
+  return `${ways}${now.length ? `<div class="now card">${now.map(([n, v, u, c]) => `<div><b style="color:color-mix(in srgb,var(--c${c}) 75%,#fff)">${fmt(v)}${u}</b><small>${n}</small></div>`).join('')}</div>` : ''}<div class="ones">${st ? box(['Большой шаг квартала', st.n, sphere(st.s).name, st.u, st.s]) : ''}${cal.list ? `<section class="one" style="--k:var(--sand)"><span class="soft">Встречи сегодня</span>${cal.off ? '<b>Отпуск, встречи скрыты</b>' : ev.length ? ev.slice(0, 4).map(e => `<a class="ev" ${url(e.url)}><b>${hm(e.start)}</b><span>${esc(e.name)}</span></a>`).join('') : '<b>Свободно</b>'}</section>` : ''}</div>${notion.err ? `<p class="soft">${esc(notion.err)}</p>` : ''}`;
 };
 VIEWS.sphere = () => {
   const x = D.at[sid], pk = peakOf(sid), gs = goalsOf(sid), st = stepsOf(sid), Q = quarter(today()), now = st.filter(x => !x.ok && x.q <= Q), ts = (notion.tasks || []).filter(t => t.s === sid);
@@ -400,7 +415,8 @@ async function pull() {
   } catch (e) { console.error(e); notion.err = why(e); if (/^(needs_reauth|server_not_connected|blocked_by_policy|approval_required|not_in_manifest)$/.test(e?.code)) { notion.tasks = null; notion.at = null; } }
   busy = false; changed(); if (notion.at) { pushWhoop(); syncLabs(); }
 }
-const sphereOf = r => cfg().areaMap?.[notion.projects[pid(JSON.stringify(r.Project ?? ''))]?.area] || cfg().spheres[0]?.id;
+// Проект можно привязать к горе напрямую (projectMap), иначе решает его область; пустая строка: гору не двигает
+const sphereOf = r => { const p = pid(JSON.stringify(r.Project ?? '')); return cfg().projectMap?.[p] ?? cfg().areaMap?.[notion.projects[p]?.area] ?? ''; };
 // Цели и шаги. Закрытые задачи поднимают гору сами; закрытое до первого запуска (config/seen) не считаем.
 async function pullGoals(src, closed) {
   const names = Object.fromEntries(cfg().spheres.map(s => [s.name.toLowerCase(), s.id])), rows = [], done = {};
@@ -413,7 +429,7 @@ async function pullGoals(src, closed) {
   }
   if (!canSave) return;
   if (!S.config.seen) await save('config', 'seen', { ids: closed.map(r => pid(r.url)) }, true);
-  const seen = new Set(S.config.seen?.ids || closed.map(r => pid(r.url))); for (const r of closed) if (!seen.has(pid(r.url))) { const s = sphereOf(r); done[s] = (done[s] || 0) + 1; }
+  const seen = new Set(S.config.seen?.ids || closed.map(r => pid(r.url))); for (const r of closed) if (!seen.has(pid(r.url))) { const s = sphereOf(r); if (s) done[s] = (done[s] || 0) + 1; }
   rows.sort((x, y) => x.id < y.id ? -1 : 1); const copy = { rows, done }; if (JSON.stringify(copy) !== JSON.stringify(S.config.goals)) { await save('config', 'goals', copy, true); S.config.goals = copy; }
 }
 // Встречи на сегодня. Отклонённые, отсутствие и события на весь день не показываем
